@@ -7,7 +7,7 @@
 
 const CFG = Object.assign({ API_URL: '', POLL_DETIK: 15, LOKASI: [], ASET: [], POSISI_SPANDUK: [], UNIT: [] }, window.LW4_CONFIG || {});
 const DEMO = !String(CFG.API_URL || '').trim();
-const VERSI_APP = '1.3.0';
+const VERSI_APP = '1.4.0';
 const app = document.getElementById('app');
 const sheetRoot = document.getElementById('sheet-root');
 const toastRoot = document.getElementById('toast-root');
@@ -67,6 +67,7 @@ const ICONS = {
   grad: ['M22 10L12 5 2 10l10 5 10-5z', 'M6 12v5c3 3 9 3 12 0v-5'],
   book: ['M4 19.5A2.5 2.5 0 0 1 6.5 17H20', 'M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z'],
   briefcase: ['M4 7h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z', 'M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16'],
+  image: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'c9,9,2', 'M21 15l-5-5L5 21'],
   table: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M3 9h18', 'M3 15h18', 'M9 3v18']
 };
 function ic(n, cls = '') {
@@ -526,9 +527,11 @@ function vLapor() {
     <form id="f-lapor" novalidate>
       <div class="card">
         <p class="card-title">1 · Foto kerusakan</p>
-        <label class="photo-box" id="photo-lapor">${photoInner(f.prev, 'Ambil atau pilih foto', 'Pastikan bagian yang rusak terlihat jelas')}
-          <input type="file" accept="image/*" capture="environment" data-photo="lapor" aria-label="Foto kerusakan">
-        </label>
+        <div class="photo-box static" id="photo-lapor">${photoInner(f.prev, 'Belum ada foto', 'Ambil foto langsung, atau pilih foto yang sudah ada di galeri', true)}</div>
+        <div class="photo-btns">
+          <label class="btn btn-ghost">${ic('camera')} Ambil foto<input type="file" accept="image/*" capture="environment" data-photo="lapor" aria-label="Ambil foto dengan kamera" hidden></label>
+          <label class="btn btn-ghost">${ic('image')} Pilih dari galeri<input type="file" accept="image/*" data-photo="lapor" aria-label="Pilih foto dari galeri" hidden></label>
+        </div>
       </div>
       <div class="card">
         <p class="card-title">2 · Detail kerusakan</p>
@@ -554,9 +557,9 @@ function vLapor() {
   </main>
   ${datalist('dl-lokasi', CFG.LOKASI)}`;
 }
-function photoInner(prev, title, sub) {
+function photoInner(prev, title, sub, statis) {
   return prev
-    ? `<img src="${prev}" alt="Pratinjau foto"><span class="change">Ganti foto</span>`
+    ? `<img src="${prev}" alt="Pratinjau foto">${statis ? '' : '<span class="change">Ganti foto</span>'}`
     : `<div>${ic('camera')}<b>${title}</b><small>${sub}</small></div>`;
 }
 function autoClsHtml(f) {
@@ -1188,12 +1191,13 @@ document.addEventListener('change', async (e) => {
   const inp = e.target;
   if (inp.name === 'dampak' || inp.name === 'status') inp.dispatchEvent(new Event('input', { bubbles: true }));
   if (!inp.matches('[data-photo]') || !inp.files?.[0]) return;
-  const key = inp.dataset.photo, box = inp.closest('.photo-box');
+  const key = inp.dataset.photo, box = inp.closest('.photo-box') || document.getElementById('photo-' + key);
   try {
     const url = await kompres(inp.files[0], DEMO ? 900 : 1280, DEMO ? 0.6 : 0.72);
     st.form[key].prev = url; st.form[key].foto = url.split(',')[1];
     box.querySelector('div, img')?.remove(); box.querySelector('.change')?.remove();
-    box.insertAdjacentHTML('afterbegin', `<img src="${url}" alt="Pratinjau foto"><span class="change">Ganti foto</span>`);
+    box.insertAdjacentHTML('afterbegin', `<img src="${url}" alt="Pratinjau foto">${box.classList.contains('static') ? '' : '<span class="change">Ganti foto</span>'}`);
+    inp.value = '';
   } catch (err) { toast(err.message, 'red'); }
 });
 

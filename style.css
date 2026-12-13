@@ -298,3 +298,8 @@ select.input{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xml
 .sp.on{border-color:var(--g600);background:var(--g50);box-shadow:0 0 0 3px rgba(31,122,69,.12)}
 .sp.on .spi{background:var(--g700);color:#fff}
 .field label.sp{display:flex;margin-bottom:0;font-size:inherit;font-weight:inherit}
+
+.photo-box.static{cursor:default;min-height:130px}
+.photo-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.photo-btns .btn{height:46px;font-size:14px;cursor:pointer}
+.photo-btns .btn .ic{width:19px;height:19px;color:var(--g700)}
