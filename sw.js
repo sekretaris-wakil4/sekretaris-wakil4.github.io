@@ -1,9 +1,9 @@
 /* Service worker LAPOR WAKIL IV
    Naikkan angka VERSI setiap kali Anda mengubah file aplikasi,
    supaya HP pengguna mengambil versi terbaru. */
-const VERSI = 'lw4-v6';
+const VERSI = 'lw4-v7';
 const FILE_INTI = [
-  './', './index.html', './style.css?v=2.0.0', './app.js?v=2.0.0', './config.js?v=2.0.0', './manifest.json', './manifest-pengawas.json',
+  './', './index.html', './style.css?v=2.1.0', './app.js?v=2.1.0', './config.js?v=2.1.0', './manifest.json', './manifest-pengawas.json',
   './icons/icon-192.png', './icons/icon-512.png', './icons/badge.png', './icons/logo-kampus.png', './icons/favicon.png'
 ];
 const CFG_CACHE = 'lw4-cfg';

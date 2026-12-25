@@ -7,7 +7,7 @@
 
 const CFG = Object.assign({ API_URL: '', POLL_DETIK: 15, LOKASI: [], ASET: [], POSISI_SPANDUK: [], UNIT: [] }, window.LW4_CONFIG || {});
 const DEMO = !String(CFG.API_URL || '').trim();
-const VERSI_APP = '2.0.0';
+const VERSI_APP = '2.1.0';
 const app = document.getElementById('app');
 const sheetRoot = document.getElementById('sheet-root');
 const toastRoot = document.getElementById('toast-root');
@@ -184,6 +184,14 @@ const tanpaAlasan = (x) => lewat(x) && !x.alasan;
 const ditegur = (x) => !!x.teguranPada && x.status !== 'Selesai' && !(x.alasanPada && toDate(x.alasanPada) > toDate(x.teguranPada));
 const tepatWaktu = (x) => x.status === 'Selesai' && toDate(x.selesaiPada || x.diupdate).getTime() <= tenggatMs(x);
 function lama(ms) { const j = Math.max(1, Math.round(Math.abs(ms) / 36e5)); return j < 48 ? j + ' jam' : Math.round(j / 24) + ' hari'; }
+function garisBatas(x) {
+  if (x.status === 'Selesai') return '';
+  const a = toDate(x.waktu).getTime(), p = Math.min(100, Math.max(4, (Date.now() - a) / Math.max(1, tenggatMs(x) - a) * 100));
+  return `<div class="garis ${p >= 100 ? 'habis' : p >= 75 ? 'dekat' : ''}"><i style="width:${p.toFixed(0)}%"></i></div>`;
+}
+const HARI = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const hariIni = () => { const d = new Date(); return `${HARI[d.getDay()]}, ${fmtTgl(d.getTime())}`; };
+const kerangka = () => '<div class="skel"></div>'.repeat(3);
 function badgeBatas(x) {
   if (x.status === 'Selesai') return `<span class="badge ${tepatWaktu(x) ? 'green' : 'gray'}">${tepatWaktu(x) ? 'Tepat waktu' : 'Selesai terlambat'}</span>`;
   const s = tenggatMs(x) - Date.now();
@@ -367,16 +375,18 @@ const ROUTES = {
 function go(v) { if (location.hash.slice(1) !== v) location.hash = v; else render(); }
 window.addEventListener('hashchange', render);
 
+let animT = null;
+function animMasuk() { app.classList.remove('masuk'); void app.offsetWidth; app.classList.add('masuk'); clearTimeout(animT); animT = setTimeout(() => app.classList.remove('masuk'), 900); }
 function render() {
   closeSheet(true);
-  if (!S.token) { st.view = 'auth'; return vAuth(); }
+  if (!S.token) { const b = st.view !== 'auth'; st.view = 'auth'; vAuth(); if (b) animMasuk(); return; }
   const allowed = ROUTES[S.mode] || ROUTES.pengguna;
   let v = location.hash.slice(1);
   if (!allowed.includes(v)) v = allowed[0];
   const changed = st.view !== v;
   st.view = v;
   ({ beranda: vBeranda, lapor: vLapor, pinjam: vPinjam, spanduk: vSpanduk, riwayat: vRiwayat, profil: vProfil, sukses: vSukses, panel: vPanel, awas: vAwas })[v]();
-  if (changed) window.scrollTo(0, 0);
+  if (changed) { window.scrollTo(0, 0); animMasuk(); }
 }
 
 /* ======================================================= KOMPONEN UI */
@@ -440,7 +450,7 @@ function itemCard(x, wakil = false) {
     if (lewat(x)) { bar = 'bar-red'; if (S.mode === 'pengawas') badges.push(`<span class="badge ${x.alasan ? 'blue' : 'red'}">${x.alasan ? 'Ada alasan' : 'Belum ada alasan'}</span>`); }
   }
   if (wakil && st.unseen.has(x.id)) badges.unshift('<span class="badge new">BARU</span>');
-  const thumb = `<div class="thumb">${x.fotoUrl ? fotoTag(x) : ''}${ic(JENIS[j].icon)}</div>`;
+  const thumb = `<div class="thumb t-${j === 'kerusakan' ? (KAT[x.kategori] || KAT.SEGERA).cls : j === 'spanduk' ? 'gold' : 'green'}">${x.fotoUrl ? fotoTag(x) : ''}${ic(JENIS[j].icon)}</div>`;
   const who = wakil ? `<div class="meta">${ic('user')} ${esc(x.pelaporNama || x.nama)}${x.unit ? ' · ' + esc(x.unit) : ''}</div>` : '';
   return `<div class="item ${bar}" role="button" tabindex="0" data-act="detail" data-j="${j}" data-id="${esc(x.id)}">
     ${thumb}
@@ -450,6 +460,7 @@ function itemCard(x, wakil = false) {
       ${who}
       <div class="meta">${ic('clock')} ${ago(x.waktu)}${wakil ? '' : ' · ' + JENIS[j].label}</div>
       <div class="badges">${badges.join('')}</div>
+      ${wakil && j === 'kerusakan' ? garisBatas(x) : ''}
     </div>
   </div>`;
 }
@@ -619,7 +630,7 @@ function vBeranda() {
       <button class="icon-btn" data-act="go" data-v="profil" aria-label="Profil">${ic('user')}</button>
     </div>
     <h1>Assalamu'alaikum, ${esc(firstName(u.nama))}</h1>
-    <p>Ada yang perlu dilaporkan atau diajukan hari ini?</p>
+    <p>${hariIni()} · Ada yang bisa kami bantu?</p>
   </header>
   <main class="page lift">
     <button class="feature primary" data-act="go" data-v="lapor">
@@ -638,7 +649,7 @@ function vBeranda() {
   ${navUser('beranda')}`;
 }
 function myListHtml(items) {
-  if (!st.myLoaded) return empty('refresh', 'Memuat data…');
+  if (!st.myLoaded) return kerangka();
   return items.length ? items.map((x) => itemCard(x)).join('') : empty('list', 'Belum ada pengajuan.<br>Laporan dan pengajuan Anda akan muncul di sini.');
 }
 function refreshMyList() {
@@ -931,16 +942,16 @@ function vPanel() {
       <button class="mini" data-act="filter" data-t="peminjaman" data-f="menunggu"><span class="fi">${ic('box')}</span><span><b>${pW}</b><small>Peminjaman menunggu</small></span></button>
       <button class="mini gold" data-act="filter" data-t="spanduk" data-f="menunggu"><span class="fi">${ic('banner')}</span><span><b>${sW}</b><small>Spanduk menunggu</small></span></button>
     </div>
-    ${sheetLink()}
     ${tegur.length ? `<div class="alert-bar" style="margin-top:12px" data-act="detail" data-j="kerusakan" data-id="${esc(tegur[0].id)}">${ic('alert')}<span style="flex:1">Teguran pengawas${tegur.length > 1 ? ` (${tegur.length})` : ''}: ${esc(tegur[0].barang)}. Ketuk untuk memberi alasan.</span>${ic('chev')}</div>` : ''}
     ${nLewat ? `<div class="alert-bar soft" style="margin-top:12px" data-act="filter" data-t="kerusakan" data-f="lewat">${ic('clock')}<span style="flex:1">${nLewat} laporan lewat batas waktu</span>${ic('chev')}</div>` : ''}
-    ${c.DARURAT ? `<div class="alert-bar" style="margin-top:12px" data-act="filter" data-t="kerusakan" data-f="DARURAT">${ic('alert')}<span style="flex:1">${c.DARURAT} laporan darurat belum selesai ditangani</span>${ic('chev')}</div>` : ''}
+    ${c.DARURAT ? `<div class="alert-bar lembut" style="margin-top:10px" data-act="filter" data-t="kerusakan" data-f="DARURAT">${ic('alert')}<span style="flex:1">${c.DARURAT} laporan darurat belum selesai ditangani</span>${ic('chev')}</div>` : ''}
     ${notifPerm() === 'default' ? `<div class="demo-note" style="margin-top:12px">${ic('bell')}<div style="flex:1"><b>Aktifkan notifikasi</b> agar HP berbunyi saat ada laporan baru, walau aplikasi sedang ditutup.</div><button class="btn btn-gold btn-sm" data-act="notif">Aktifkan</button></div>` : ''}
+    ${sheetLink()}
     <div class="tabs" id="tabs">
       ${Object.keys(JENIS).map((t) => `<button class="${st.tab === t ? 'on' : ''}" data-act="tab" data-v="${t}">${{ kerusakan: 'Kerusakan', peminjaman: 'Peminjaman', spanduk: 'Spanduk' }[t]}<span class="n">${counts[t]}</span></button>`).join('')}
     </div>
     <div class="chips">${FILTERS[st.tab].map(([v, l]) => `<button class="chip ${st.filter[st.tab] === v ? 'on' : ''}" data-act="chip" data-v="${v}">${l}</button>`).join('')}</div>
-    <div class="list">${!st.loaded ? empty('refresh', 'Memuat laporan…') : list.length ? list.map((x) => itemCard(x, true)).join('') : empty('check', 'Tidak ada data pada filter ini.')}</div>
+    <div class="list">${!st.loaded ? kerangka() : list.length ? list.map((x) => itemCard(x, true)).join('') : empty('check', 'Tidak ada data pada filter ini.')}</div>
   </main>
   ${navWakil('panel')}`;
 }
@@ -981,10 +992,10 @@ function vAwas() {
     ${notifPerm() === 'default' ? `<div class="demo-note" style="margin-top:12px">${ic('bell')}<div style="flex:1"><b>Aktifkan notifikasi</b> agar HP berbunyi saat ada laporan yang lewat batas waktu.</div><button class="btn btn-gold btn-sm" data-act="notif">Aktifkan</button></div>` : ''}
     <div class="card" style="margin-top:12px">
       <table class="tbl"><thead><tr><th>Golongan</th><th>Batas</th><th>Aktif</th><th>Lewat</th></tr></thead><tbody>${baris}</tbody></table>
-      ${sel.length ? `<p class="hint" style="margin-top:10px">Selesai tepat waktu: <b>${tepat} dari ${sel.length}</b> laporan</p>` : ''}
+      ${sel.length ? `<p class="hint" style="margin-top:10px">Selesai tepat waktu: <b>${tepat} dari ${sel.length}</b> laporan</p><div class="garis baik"><i style="width:${Math.round(tepat / sel.length * 100)}%"></i></div>` : ''}
     </div>
     <div class="chips" id="tabs" style="margin-top:18px">${A_FILTER.map(([v, l]) => `<button class="chip ${st.aFilter === v ? 'on' : ''}" data-act="achip" data-v="${v}">${l}</button>`).join('')}</div>
-    <div class="list">${!st.loaded ? empty('refresh', 'Memuat laporan…') : list.length ? list.map((x) => itemCard(x, true)).join('') : empty('check', kosong)}</div>
+    <div class="list">${!st.loaded ? kerangka() : list.length ? list.map((x) => itemCard(x, true)).join('') : empty('check', kosong)}</div>
   </main>
   ${navAwas('awas')}`;
 }
