@@ -303,3 +303,20 @@ select.input{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xml
 .photo-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .photo-btns .btn{height:46px;font-size:14px;cursor:pointer}
 .photo-btns .btn .ic{width:19px;height:19px;color:var(--g700)}
+
+/* ---------- Batas waktu & pengawas (v2) ---------- */
+.badge .ic{width:12px;height:12px}
+.badge.late{background:var(--red);color:#fff}
+.alert-bar.soft{background:var(--amber-bg);color:var(--amber);box-shadow:none}
+.alert-bar.soft .ic{animation:none}
+.note-box.warn{background:var(--red-bg);color:#7A2A23}
+.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
+.tbl th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:0 6px 8px 0}
+.tbl td{padding:8px 6px 8px 0;border-top:1px solid #F0EDE5;font-weight:600}
+.tbl td.bad{color:var(--red);font-weight:800}
+.jejak{list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid var(--line)}
+.jejak li{position:relative;padding:0 0 14px 4px;font-size:13.5px;line-height:1.4}
+.jejak li:last-child{padding-bottom:0}
+.jejak li::before{content:"";position:absolute;left:-20px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--g600);border:2px solid var(--surface)}
+.jejak b{display:block;font-weight:600;word-break:break-word}
+.jejak small{color:var(--muted);font-size:12px}

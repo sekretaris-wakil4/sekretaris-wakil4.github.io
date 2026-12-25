@@ -1,9 +1,9 @@
 /* Service worker LAPOR WAKIL IV
    Naikkan angka VERSI setiap kali Anda mengubah file aplikasi,
    supaya HP pengguna mengambil versi terbaru. */
-const VERSI = 'lw4-v5';
+const VERSI = 'lw4-v6';
 const FILE_INTI = [
-  './', './index.html', './style.css?v=1.4.0', './app.js?v=1.4.0', './config.js?v=1.4.0', './manifest.json',
+  './', './index.html', './style.css?v=2.0.0', './app.js?v=2.0.0', './config.js?v=2.0.0', './manifest.json', './manifest-pengawas.json',
   './icons/icon-192.png', './icons/icon-512.png', './icons/badge.png', './icons/logo-kampus.png', './icons/favicon.png'
 ];
 const CFG_CACHE = 'lw4-cfg';
@@ -81,7 +81,7 @@ async function tanganiPush() {
   }
   if (!tampil) {
     await self.registration.showNotification('LAPOR WAKIL IV', {
-      body: 'Ada laporan atau pengajuan baru. Ketuk untuk membuka.',
+      body: 'Ada pembaruan laporan. Ketuk untuk membuka.',
       tag: 'lw4-umum', renotify: true, icon: 'icons/icon-192.png', badge: 'icons/badge.png', vibrate: [200, 100, 200]
     });
   }

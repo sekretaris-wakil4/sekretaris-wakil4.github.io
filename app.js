@@ -7,7 +7,7 @@
 
 const CFG = Object.assign({ API_URL: '', POLL_DETIK: 15, LOKASI: [], ASET: [], POSISI_SPANDUK: [], UNIT: [] }, window.LW4_CONFIG || {});
 const DEMO = !String(CFG.API_URL || '').trim();
-const VERSI_APP = '1.4.0';
+const VERSI_APP = '2.0.0';
 const app = document.getElementById('app');
 const sheetRoot = document.getElementById('sheet-root');
 const toastRoot = document.getElementById('toast-root');
@@ -18,7 +18,7 @@ const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || '';
 const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 const pad = (n) => String(n).padStart(2, '0');
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-const toDate = (s) => new Date(String(s).length === 10 ? s + 'T00:00:00' : s);
+const toDate = (s) => typeof s === 'number' ? new Date(s) : new Date(String(s).length === 10 ? s + 'T00:00:00' : s);
 function fmtTgl(s) { if (!s) return '-'; const d = toDate(s); return isNaN(d) ? String(s) : `${d.getDate()} ${BULAN[d.getMonth()]} ${d.getFullYear()}`; }
 function fmtWaktu(s) { const d = toDate(s); return isNaN(d) ? '-' : `${fmtTgl(s)}, ${pad(d.getHours())}.${pad(d.getMinutes())}`; }
 function ago(s) {
@@ -84,11 +84,6 @@ const KAT = {
   SEGERA: { label: 'Segera Diperbaiki', short: 'Segera', cls: 'amber', rank: 1, icon: 'clock', emoji: '🟠' },
   DITUNDA: { label: 'Bisa Ditunda', short: 'Ditunda', cls: 'green', rank: 2, icon: 'check', emoji: '🟢' }
 };
-const DAMPAK = {
-  bahaya: { label: 'Membahayakan keselamatan', desc: 'Ada risiko api, listrik, air, bangunan roboh, atau orang terluka', color: 'var(--red)' },
-  ganggu: { label: 'Mengganggu kegiatan', desc: 'Kegiatan belajar, ibadah, atau kerja jadi terhambat', color: 'var(--amber)' },
-  ringan: { label: 'Masih bisa dipakai', desc: 'Kerusakan ringan dan tidak mendesak', color: 'var(--g600)' }
-};
 const STATUS = {
   kerusakan: ['Baru', 'Diproses', 'Selesai'],
   peminjaman: ['Menunggu', 'Disetujui', 'Ditolak', 'Dikembalikan'],
@@ -112,23 +107,93 @@ function idPerangkat() {
 }
 const UKURAN_SPANDUK = ['1 x 3 m', '1 x 4 m', '1 x 5 m', '1 x 6 m', 'Roll banner 60 x 160 cm', 'Baliho besar', 'Lainnya'];
 
-/* --------------------------------------- penggolongan kerusakan otomatis */
-/* Logika yang sama juga ada di Code.gs (server). */
-const KW_DARURAT = ['kebakaran', 'terbakar', 'api', 'asap', 'korsleting', 'korslet', 'konslet', 'percikan', 'kesetrum', 'setrum', 'tersetrum', 'sengatan', 'kabel terkelupas', 'kabel putus', 'kabel terbuka', 'banjir', 'tergenang', 'gas bocor', 'bocor gas', 'bau gas', 'roboh', 'runtuh', 'ambruk', 'ambles', 'tumbang', 'longsor', 'jebol', 'plafon jatuh', 'retak besar', 'gempa', 'petir', 'tersambar', 'terluka', 'meledak', 'ledakan'];
-const KW_SEGERA = ['bocor', 'mati lampu', 'listrik mati', 'padam', 'air mati', 'pompa', 'ac', 'toilet', 'wc', 'kloset', 'mampet', 'tersumbat', 'pintu', 'kunci', 'jendela', 'pecah', 'proyektor', 'sound', 'speaker', 'mic', 'wifi', 'internet', 'kipas', 'lampu', 'keran', 'kran', 'saluran', 'genteng', 'plafon', 'atap', 'stop kontak', 'colokan', 'cctv', 'tidak berfungsi', 'tidak bisa', 'mati', 'macet'];
-const adaKata = (t, list) => list.some((k) => new RegExp('(^|[^a-z])' + k.replace(/ /g, '\\s+') + '([^a-z]|$)').test(t));
-function klasifikasi(teks, dampak) {
-  const t = String(teks || '').toLowerCase();
-  if (dampak === 'bahaya' || adaKata(t, KW_DARURAT)) return 'DARURAT';
-  if (dampak === 'ganggu') return 'SEGERA';
-  if (dampak === 'ringan') return 'DITUNDA';
-  return adaKata(t, KW_SEGERA) ? 'SEGERA' : 'DITUNDA';
+/* Salinan aturan dari Code.gs. Hanya dipakai mode demo & halaman daftar golongan; yang menentukan adalah server. */
+/* ===================================================== PENGGOLONGAN OTOMATIS
+   Pelapor TIDAK memilih golongan. Aplikasi membaca tulisan laporan lalu mencocokkannya
+   dengan daftar di bawah, berurutan:
+     1. DARURAT  2. RINGAN_JELAS  3. SEGERA  4. RINGAN (perabot)  5. tidak dikenal → SEGERA
+   Boleh ditambah: tulis kata/frasa huruf kecil, pisahkan dengan koma.                */
+const ATURAN_GOLONGAN = {
+  // Mengancam keselamatan jiwa atau bangunan
+  DARURAT: [
+    'kebakaran', 'terbakar', 'gosong', 'hangus', 'api', 'berapi', 'asap', 'berasap',
+    'korsleting', 'korslet', 'konslet', 'konsleting', 'arus pendek', 'percikan', 'kesetrum', 'nyetrum', 'menyetrum', 'setrum', 'tersetrum', 'tersengat', 'sengatan',
+    'kabel terkelupas', 'kabel terbuka', 'kabel putus', 'kabel menjuntai', 'kabel telanjang', 'tiang listrik miring',
+    'banjir', 'kebanjiran', 'gas bocor', 'bocor gas', 'kebocoran gas', 'bau gas', 'meledak', 'ledakan',
+    'runtuh', 'ambruk', 'rubuh', 'ambles', 'amblas', 'longsor', 'pohon tumbang', 'pohon roboh', 'tembok roboh', 'dinding roboh', 'pagar roboh', 'tiang roboh', 'atap roboh', 'plafon roboh',
+    'atap jebol', 'plafon jebol', 'tembok jebol', 'dinding jebol', 'lantai jebol', 'plafon jatuh', 'atap jatuh', 'retak besar', 'hampir roboh', 'mau roboh',
+    'gempa', 'tersambar petir', 'terluka', 'luka', 'korban', 'terjebak', 'terkurung',
+    'listrik padam total', 'listrik mati total', 'air mati total'
+  ],
+  // Kerusakan tampilan / kecil, walau bendanya penting (contoh: "cat pintu mengelupas")
+  RINGAN_JELAS: [
+    'cat', 'mengelupas', 'ngelupas', 'kusam', 'pudar', 'luntur', 'noda', 'bernoda', 'lecet', 'baret', 'tergores', 'coretan', 'dicoret', 'berdebu', 'kotor', 'berkarat', 'karatan',
+    'berdecit', 'berisik', 'longgar', 'kendor', 'kurang rapi',
+    'keramik', 'ubin', 'pintu lemari', 'kunci lemari', 'pintu rak', 'pintu loker', 'kunci loker', 'pintu laci', 'kunci laci'
+  ],
+  // Mengganggu kegiatan belajar, ibadah, kerja, atau kebutuhan harian
+  SEGERA: [
+    'bocor', 'kebocoran', 'rembes', 'merembes', 'air mati', 'air tidak', 'air kecil', 'pompa', 'mesin air', 'sanyo', 'toren', 'tandon', 'tangki', 'pipa', 'keran', 'kran', 'shower',
+    'toilet', 'wc', 'kloset', 'closet', 'kamar mandi', 'wastafel', 'mampet', 'tersumbat', 'meluap', 'tergenang', 'genangan', 'septic tank', 'saluran', 'selokan', 'got', 'tempat wudhu', 'tempat wudu',
+    'listrik', 'mati lampu', 'padam', 'lampu', 'stop kontak', 'stopkontak', 'colokan', 'saklar', 'sakelar', 'mcb', 'sekring', 'genset', 'kabel',
+    'ac', 'kipas', 'exhaust', 'dispenser', 'kulkas', 'kompor', 'rice cooker', 'mesin cuci',
+    'pintu', 'kunci', 'gembok', 'engsel', 'gagang', 'handle', 'jendela', 'kaca', 'pagar', 'gerbang', 'teralis',
+    'atap', 'genteng', 'seng', 'plafon', 'tangga', 'railing', 'licin', 'roboh', 'jebol', 'retak',
+    'proyektor', 'infocus', 'lcd', 'layar', 'sound', 'speaker', 'toa', 'mic', 'mikrofon', 'microphone', 'amplifier',
+    'wifi', 'wi-fi', 'internet', 'jaringan', 'router', 'komputer', 'laptop', 'printer', 'cctv', 'kamera', 'apar', 'alat pemadam'
+  ],
+  // Perabot dan perlengkapan yang masih ada penggantinya
+  RINGAN: [
+    'kursi', 'bangku', 'meja', 'sofa', 'lemari', 'rak', 'loker', 'laci', 'ranjang', 'dipan', 'kasur', 'bantal', 'karpet', 'sajadah', 'gorden', 'tirai', 'hordeng',
+    'papan tulis', 'whiteboard', 'papan pengumuman', 'papan nama', 'mading', 'mimbar', 'podium', 'jam', 'cermin', 'gantungan', 'jemuran', 'tempat sampah', 'tong sampah',
+    'taman', 'rumput', 'pot', 'spanduk', 'banner', 'stiker', 'dinding', 'tembok', 'lantai', 'sapu', 'ember', 'gayung', 'keset'
+  ]
+};
+function cariKata(teks, daftar, longgar) {
+  for (let i = 0; i < daftar.length; i++) {
+    const pola = daftar[i].replace(/ /g, longgar ? '\\s+(?:[a-z0-9]+\\s+){0,2}' : '\\s+'); // longgar: "atap aula jebol" = "atap jebol"
+    if (new RegExp('(^|[^a-z])' + pola + '(nya)?([^a-z]|$)').test(teks)) return daftar[i];
+  }
+  return '';
+}
+/** Mengembalikan { kategori: 'DARURAT'|'SEGERA'|'DITUNDA', dasar: penjelasan singkat }. */
+function golongkan(barang, deskripsi) {
+  const rapi = function (s) {
+    return String(s || '').toLowerCase().replace(/\s+/g, ' ')
+      .replace(/pemadam (kebakaran|api)/g, 'alat pemadam')   // APAR bukan kebakaran
+      .replace(/(^|[^a-z])(tidak|tdk|gak|ga|nggak|enggak|belum|tanpa)( ada| sampai| sampe)? (korban|terluka|luka|api|asap|kebakaran|terbakar|korslet|konslet|korsleting|banjir|setrum|nyetrum|bocor)(?=[^a-z]|$)/g, '$1');
+  };
+  const b = rapi(barang), d = rapi(deskripsi);
+  let k = cariKata(b + ' . ' + d, ATURAN_GOLONGAN.DARURAT, true);
+  if (k) return { kategori: 'DARURAT', dasar: 'Ada kata "' + k + '"' };
+  const bagian = [b, d];
+  for (let i = 0; i < 2; i++) {
+    if ((k = cariKata(bagian[i], ATURAN_GOLONGAN.RINGAN_JELAS))) return { kategori: 'DITUNDA', dasar: 'Ada kata "' + k + '"' };
+    if ((k = cariKata(bagian[i], ATURAN_GOLONGAN.SEGERA))) return { kategori: 'SEGERA', dasar: 'Ada kata "' + k + '"' };
+    if ((k = cariKata(bagian[i], ATURAN_GOLONGAN.RINGAN))) return { kategori: 'DITUNDA', dasar: 'Ada kata "' + k + '"' };
+  }
+  return { kategori: 'SEGERA', dasar: 'Kata belum dikenal, mohon dicek' };
+}
+
+/* ----------------------------------------------- batas waktu penanganan */
+let BATAS = { DARURAT: 24, SEGERA: 72, DITUNDA: 168 }; // jam; nilai resmi dikirim server
+const teksBatas = (k) => `${Math.max(1, Math.round(BATAS[k] / 24))} x 24 jam`;
+const tenggatMs = (x) => (x.tenggat ? toDate(x.tenggat).getTime() : toDate(x.waktu).getTime() + (BATAS[x.kategori] || 72) * 36e5);
+const lewat = (x) => x.status !== 'Selesai' && Date.now() > tenggatMs(x);
+const tanpaAlasan = (x) => lewat(x) && !x.alasan;
+const ditegur = (x) => !!x.teguranPada && x.status !== 'Selesai' && !(x.alasanPada && toDate(x.alasanPada) > toDate(x.teguranPada));
+const tepatWaktu = (x) => x.status === 'Selesai' && toDate(x.selesaiPada || x.diupdate).getTime() <= tenggatMs(x);
+function lama(ms) { const j = Math.max(1, Math.round(Math.abs(ms) / 36e5)); return j < 48 ? j + ' jam' : Math.round(j / 24) + ' hari'; }
+function badgeBatas(x) {
+  if (x.status === 'Selesai') return `<span class="badge ${tepatWaktu(x) ? 'green' : 'gray'}">${tepatWaktu(x) ? 'Tepat waktu' : 'Selesai terlambat'}</span>`;
+  const s = tenggatMs(x) - Date.now();
+  return s < 0 ? `<span class="badge late">${ic('alert')}Lewat ${lama(s)}</span>` : `<span class="badge ${s < 864e5 / 4 ? 'amber' : 'gray'}">${ic('clock')}Sisa ${lama(s)}</span>`;
 }
 
 /* ================================================================ DEMO ==
    Dipakai bila API_URL di config.js masih kosong. Data hanya di perangkat ini. */
 const Demo = (() => {
-  const KEY = 'lw4_demo_db';
+  const KEY = 'lw4_demo_db2';
   const KODE = 'WAKIL4';
   const uid = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-4) + Math.random().toString(36).slice(2, 4).toUpperCase();
   const iso = (menitLalu = 0) => new Date(Date.now() - menitLalu * 60000).toISOString();
@@ -136,8 +201,9 @@ const Demo = (() => {
     const u = { id: 'U-DEMO1', nama: 'Ahmad Fauzi', hp: '081234567890', unit: 'Mahasiswa', username: 'ahmad', password: 'demo123', peran: 'pengguna' };
     const w = { id: 'U-DEMO2', nama: 'Ustadz Hasan (Wakil IV)', hp: '081200000000', unit: 'Wakil IV', username: 'wakil4', password: 'demo123', peran: 'wakil' };
     const base = { pelaporId: u.id, pelaporNama: u.nama, pelaporHp: u.hp, unit: u.unit, fotoUrl: '', petugas: '' };
+    const p = { id: 'U-DEMO3', nama: 'Ustadz Mudir', hp: '', unit: 'Mudir STAI As-Sunnah', username: 'mudir', password: 'demo123', peran: 'pengawas' };
     return {
-      versi: 1, users: [u, w], sesi: {},
+      versi: 1, users: [u, w, p], sesi: {},
       kerusakan: [
         Object.assign({}, base, { id: 'K-7Q2M', waktu: iso(12), barang: 'Kabel stop kontak terkelupas', deskripsi: 'Kabel di bawah meja dosen terkelupas, keluar percikan saat dicolok.', lokasi: 'Gedung Kuliah Utama · Ruang 2.3', dampak: 'bahaya', kategori: 'DARURAT', kategoriOtomatis: 'DARURAT', status: 'Baru', catatan: '', diupdate: iso(12) }),
         Object.assign({}, base, { id: 'K-5HT8', waktu: iso(95), barang: 'Keran tempat wudhu bocor', deskripsi: 'Air terus mengalir walau keran ditutup.', lokasi: 'Toilet / Tempat Wudhu · Masjid', dampak: 'ganggu', kategori: 'SEGERA', kategoriOtomatis: 'SEGERA', status: 'Diproses', catatan: 'Teknisi dijadwalkan sore ini.', diupdate: iso(30), petugas: 'Ustadz Hasan (Wakil IV)' }),
@@ -167,13 +233,15 @@ const Demo = (() => {
       if (!b.nama || !un || !b.password) return err('Lengkapi data pendaftaran.');
       if (d.users.some((u) => u.username === un)) return err('Username sudah dipakai, coba yang lain.');
       if (b.peran === 'wakil' && String(b.kodeAkses || '').trim().toUpperCase() !== KODE) return err('Kode akses Wakil IV salah.');
-      const u = { id: uid('U'), nama: String(b.nama).trim(), hp: b.hp || '', unit: b.unit || '', username: un, password: b.password, peran: b.peran === 'wakil' ? 'wakil' : 'pengguna' };
+      if (b.peran === 'pengawas' && String(b.kodeAkses || '').trim().toUpperCase() !== 'PENGAWAS') return err('Kode akses Pengawas salah.');
+      const u = { id: uid('U'), nama: String(b.nama).trim(), hp: b.hp || '', unit: b.unit || '', username: un, password: b.password, peran: ['wakil', 'pengawas'].includes(b.peran) ? b.peran : 'pengguna' };
       d.users.push(u); return masuk(u);
     }
     if (b.action === 'login') {
       const u = d.users.find((x) => x.username === un && x.password && x.password === b.password);
       if (!u) return err('Username atau kata sandi salah.');
       if (b.mode === 'wakil' && u.peran !== 'wakil') return err('Akun ini bukan anggota Wakil IV. Silakan pilih mode Pengguna.');
+      if (b.mode === 'pengawas' && u.peran !== 'pengawas') return err('Akun ini bukan akun Pengawas.');
       return masuk(u);
     }
     if (b.action === 'masukPengguna') {
@@ -190,12 +258,14 @@ const Demo = (() => {
     const me = d.users.find((u) => u.id === d.sesi[b.token]);
     if (!me) return err('Sesi berakhir, silakan masuk lagi.', 'AUTH');
     const now = new Date().toISOString();
-    const isWakil = me.peran === 'wakil';
+    const isWakil = me.peran === 'wakil', isAwas = me.peran === 'pengawas', isStaf = isWakil || isAwas;
+    const catat = (it, oleh, t) => { it.riwayat = JSON.stringify([...riwayatDari(it), { w: now, o: oleh, t }]); };
 
     switch (b.action) {
       case 'kirimKerusakan': {
-        const kat = klasifikasi(b.barang + ' ' + (b.deskripsi || ''), b.dampak);
-        const r = { id: uid('K'), waktu: now, pelaporId: me.id, pelaporNama: me.nama, pelaporHp: me.hp, unit: me.unit, barang: b.barang, deskripsi: b.deskripsi || '', lokasi: b.lokasi, dampak: b.dampak, kategori: kat, kategoriOtomatis: kat, status: 'Baru', fotoUrl: b.foto ? 'data:image/jpeg;base64,' + b.foto : '', catatan: '', diupdate: now, petugas: '' };
+        const g = golongkan(b.barang, b.deskripsi), kat = g.kategori;
+        const r = { id: uid('K'), waktu: now, pelaporId: me.id, pelaporNama: me.nama, pelaporHp: me.hp, unit: me.unit, barang: b.barang, deskripsi: b.deskripsi || '', lokasi: b.lokasi, dasar: g.dasar, tenggat: new Date(Date.now() + BATAS[kat] * 36e5).toISOString(), kategori: kat, kategoriOtomatis: kat, status: 'Baru', fotoUrl: b.foto ? 'data:image/jpeg;base64,' + b.foto : '', catatan: '', diupdate: now, petugas: '' };
+        catat(r, me.nama, 'Laporan masuk, digolongkan ' + KAT[kat].label);
         d.kerusakan.unshift(r); simpan(); return ok(r);
       }
       case 'kirimPinjam': {
@@ -209,19 +279,33 @@ const Demo = (() => {
       case 'milikSaya':
         return ok({ kerusakan: d.kerusakan.filter((x) => x.pelaporId === me.id), peminjaman: d.peminjaman.filter((x) => x.pemohonId === me.id), spanduk: d.spanduk.filter((x) => x.pemohonId === me.id) });
       case 'cekVersi':
-        if (!isWakil) return err('Khusus anggota Wakil IV.');
+        if (!isStaf) return err('Khusus anggota Wakil IV dan Pengawas.');
         return ok({ versi: d.versi });
       case 'semuaData':
-        if (!isWakil) return err('Khusus anggota Wakil IV.');
+        if (!isStaf) return err('Khusus anggota Wakil IV dan Pengawas.');
         return ok({ versi: d.versi, kerusakan: d.kerusakan, peminjaman: d.peminjaman, spanduk: d.spanduk });
       case 'perbarui': {
         if (!isWakil) return err('Khusus anggota Wakil IV.');
         const it = (d[b.jenis] || []).find((x) => x.id === b.id);
         if (!it) return err('Data tidak ditemukan.');
-        if (b.jenis === 'kerusakan' && KAT[b.kategori]) it.kategori = b.kategori;
+        if (b.jenis === 'kerusakan') {
+          if (KAT[b.kategori] && b.kategori !== it.kategori) {
+            it.tenggat = new Date(tenggatMs(it) + (BATAS[b.kategori] - BATAS[it.kategori]) * 36e5).toISOString();
+            catat(it, me.nama, `Golongan diubah: ${KAT[it.kategori].label} → ${KAT[b.kategori].label}`); it.kategori = b.kategori;
+          }
+          if (b.status !== it.status) { catat(it, me.nama, `Status: ${it.status} → ${b.status}`); it.selesaiPada = b.status === 'Selesai' ? now : ''; }
+          if (b.alasan !== undefined && b.alasan !== (it.alasan || '')) { it.alasan = b.alasan; it.alasanPada = b.alasan ? now : ''; catat(it, me.nama, 'Alasan: ' + b.alasan); }
+        }
         if (STATUS[b.jenis].includes(b.status)) it.status = b.status;
         it.catatan = String(b.catatan || '');
         it.diupdate = now; it.petugas = me.nama;
+        simpan(); return ok(it);
+      }
+      case 'tegur': {
+        if (!isAwas) return err('Khusus Pengawas.');
+        const it = d.kerusakan.find((x) => x.id === b.id);
+        if (!it || !lewat(it)) return err('Laporan ini belum lewat batas waktu atau sudah selesai.');
+        it.teguran = b.pesan; it.teguranPada = now; catat(it, me.nama + ' (Pengawas)', 'Teguran: ' + b.pesan);
         simpan(); return ok(it);
       }
     }
@@ -252,6 +336,8 @@ async function api(action, data = {}) {
   return j.data;
 }
 
+const riwayatDari = (x) => { try { return JSON.parse(x.riwayat || '[]'); } catch (e) { return []; } };
+
 /* =============================================================== STATE */
 const st = {
   view: null,
@@ -261,19 +347,22 @@ const st = {
   myLoaded: false, loaded: false, versi: null, online: true, lastSync: null, dirty: false,
   tab: 'kerusakan',
   filter: { kerusakan: 'aktif', peminjaman: 'menunggu', spanduk: 'menunggu' },
-  rFilter: 'semua',
+  rFilter: 'semua', aFilter: 'lewat',
+  awas: false, // dibuka lewat link khusus pengawas (?pengawas=1)
   form: {}, edit: {}, lastResult: null,
   unseen: new Set(),
   qr: null
 };
 const tagJenis = (arr, j) => (arr || []).map((x) => Object.assign(x, { _jenis: j }));
-const home = () => (S.mode === 'wakil' ? 'panel' : 'beranda');
+const home = () => ({ wakil: 'panel', pengawas: 'awas' }[S.mode] || 'beranda');
+const staf = () => S.mode === 'wakil' || S.mode === 'pengawas';
 const allMine = () => ['kerusakan', 'peminjaman', 'spanduk'].flatMap((k) => st.my[k]).sort((a, b) => toDate(b.waktu) - toDate(a.waktu));
 
 /* ============================================================ ROUTER */
 const ROUTES = {
   pengguna: ['beranda', 'lapor', 'pinjam', 'spanduk', 'riwayat', 'profil', 'sukses'],
-  wakil: ['panel', 'profil']
+  wakil: ['panel', 'profil'],
+  pengawas: ['awas', 'profil']
 };
 function go(v) { if (location.hash.slice(1) !== v) location.hash = v; else render(); }
 window.addEventListener('hashchange', render);
@@ -286,7 +375,7 @@ function render() {
   if (!allowed.includes(v)) v = allowed[0];
   const changed = st.view !== v;
   st.view = v;
-  ({ beranda: vBeranda, lapor: vLapor, pinjam: vPinjam, spanduk: vSpanduk, riwayat: vRiwayat, profil: vProfil, sukses: vSukses, panel: vPanel })[v]();
+  ({ beranda: vBeranda, lapor: vLapor, pinjam: vPinjam, spanduk: vSpanduk, riwayat: vRiwayat, profil: vProfil, sukses: vSukses, panel: vPanel, awas: vAwas })[v]();
   if (changed) window.scrollTo(0, 0);
 }
 
@@ -305,6 +394,13 @@ const empty = (icon, text) => `<div class="empty">${ic(icon)}${text}</div>`;
 function navUser(on) {
   const items = [['beranda', 'home', 'Beranda'], ['riwayat', 'list', 'Riwayat'], ['profil', 'user', 'Profil']];
   return `<nav class="nav">${items.map(([v, i, l]) => `<button class="${on === v ? 'on' : ''}" data-act="go" data-v="${v}">${ic(i)}<span>${l}</span></button>`).join('')}</nav>`;
+}
+function navAwas(on) {
+  const n = st.data.kerusakan.filter(tanpaAlasan).length;
+  return `<nav class="nav">
+    <button class="${on === 'awas' ? 'on' : ''}" data-act="go" data-v="awas">${ic('shield')}<span>Pengawasan</span>${n ? `<span class="count">${n}</span>` : ''}</button>
+    <button class="${on === 'profil' ? 'on' : ''}" data-act="go" data-v="profil">${ic('user')}<span>Profil</span></button>
+  </nav>`;
 }
 function navWakil(on) {
   const n = st.unseen.size;
@@ -338,6 +434,11 @@ function itemCard(x, wakil = false) {
     bar = x.status === 'Menunggu' ? 'bar-amber' : ['Disetujui', 'Terpasang'].includes(x.status) ? 'bar-green' : 'bar-gray';
   }
   badges.push(`<span class="badge ${STATUS_CLS[x.status] || 'gray'}">${esc(x.status)}</span>`);
+  if (wakil && j === 'kerusakan') {
+    badges.push(badgeBatas(x));
+    if (ditegur(x)) badges.push('<span class="badge late">Ditegur pengawas</span>');
+    if (lewat(x)) { bar = 'bar-red'; if (S.mode === 'pengawas') badges.push(`<span class="badge ${x.alasan ? 'blue' : 'red'}">${x.alasan ? 'Ada alasan' : 'Belum ada alasan'}</span>`); }
+  }
   if (wakil && st.unseen.has(x.id)) badges.unshift('<span class="badge new">BARU</span>');
   const thumb = `<div class="thumb">${x.fotoUrl ? fotoTag(x) : ''}${ic(JENIS[j].icon)}</div>`;
   const who = wakil ? `<div class="meta">${ic('user')} ${esc(x.pelaporNama || x.nama)}${x.unit ? ' · ' + esc(x.unit) : ''}</div>` : '';
@@ -381,7 +482,34 @@ function formPengguna(v) {
     </div>
     <button class="btn btn-primary" type="submit">${st.qr ? ic('send') + ' Masuk &amp; Lapor Sekarang' : 'Masuk'}</button>`;
 }
+function vAuthAwas() {
+  const v = st.auth.vals, reg = st.auth.tab === 'daftar';
+  app.innerHTML = `
+  <div class="auth">
+    <div class="auth-brand">
+      <img src="icons/logo-kampus.png" alt="Logo STAI As-Sunnah">
+      <h1>PENGAWAS</h1>
+      <p>Pemantauan perbaikan aset · STAI As-Sunnah</p>
+    </div>
+    <div class="seg">
+      <button type="button" class="${!reg ? 'on' : ''}" data-act="auth-tab" data-v="masuk">Masuk</button>
+      <button type="button" class="${reg ? 'on' : ''}" data-act="auth-tab" data-v="daftar">Daftar</button>
+    </div>
+    <form id="f-auth" class="card" novalidate autocomplete="on">
+      ${reg ? `
+        ${field('Nama lengkap', `<input class="input" name="nama" value="${esc(v.nama)}" autocomplete="name" maxlength="100">`)}
+        ${field('Jabatan', `<select class="input" name="unit">${options(['Ketua Wakil IV', 'Mudir STAI As-Sunnah'], v.unit)}</select>`)}` : ''}
+      ${field('Username', `<input class="input" name="username" value="${esc(v.username)}" autocomplete="username" autocapitalize="none" placeholder="contoh: mudir">`)}
+      ${field('Kata sandi', `<input class="input" type="password" name="password" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="${reg ? 'Minimal 6 karakter' : 'Kata sandi Anda'}">`)}
+      ${reg ? field('Kode akses Pengawas', `<input class="input" name="kodeAkses" value="${esc(v.kodeAkses)}" inputmode="numeric" autocomplete="off">`, { hint: 'Kode ini berbeda dari kode akses tim Wakil IV.' }) : ''}
+      <button class="btn btn-primary" type="submit">${reg ? 'Buat akun Pengawas' : 'Masuk sebagai Pengawas'}</button>
+    </form>
+    <div id="install-slot">${installBanner()}</div>
+    <p class="foot"><button class="link-btn" data-act="keluar-awas">Bukan pengawas? Buka halaman biasa</button><br>v${VERSI_APP}</p>
+  </div>`;
+}
 function vAuth() {
+  if (st.awas && !st.qr) return vAuthAwas();
   const a = st.auth, v = a.vals, qr = !!st.qr, W = !qr && a.role === 'wakil', reg = W && a.tab === 'daftar';
   const lok = qr && st.qr.lokasi;
   const role = (k, icon, t, d, extra = '') => `
@@ -429,7 +557,7 @@ function keepAuthVals() {
 }
 async function submitAuth(form, btn) {
   const f = Object.fromEntries(new FormData(form));
-  const role = st.qr ? 'pengguna' : st.auth.role, reg = role === 'wakil' && st.auth.tab === 'daftar';
+  const role = st.qr ? 'pengguna' : st.awas ? 'pengawas' : st.auth.role, reg = role !== 'pengguna' && st.auth.tab === 'daftar';
   try {
     if (role === 'pengguna') {
       const nama = String(f.nama || '').trim();
@@ -450,6 +578,7 @@ async function submitAuth(form, btn) {
       if ((f.password || '').length < 6) throw new Error('Kata sandi minimal 6 karakter.');
       if (role === 'wakil' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email || '')) throw new Error('Isi email Google (Gmail) yang valid.');
       if (role === 'wakil' && !f.kodeAkses?.trim()) throw new Error('Kode akses Wakil IV wajib diisi.');
+      if (role === 'pengawas' && !f.kodeAkses?.trim()) throw new Error('Kode akses Pengawas wajib diisi.');
     } else if (!f.username || !f.password) throw new Error('Isi username dan kata sandi.');
     await withBtn(btn, reg ? 'Membuat akun…' : 'Masuk…', async () => {
       const r = await api(reg ? 'register' : 'login', reg ? Object.assign({}, f, { peran: role }) : { username: f.username, password: f.password, mode: role });
@@ -472,7 +601,7 @@ async function logout(silent) {
   S = {}; localStorage.removeItem('lw4_sesi');
   stopPolling(); resetData();
   if (silent) toast('Sesi Anda berakhir. Silakan masuk lagi.', 'red');
-  history.replaceState(null, '', location.pathname);
+  history.replaceState(null, '', location.pathname + (st.awas ? '?pengawas=1' : ''));
   render();
 }
 function resetData() {
@@ -520,7 +649,7 @@ function refreshMyList() {
 
 /* ---- Lapor kerusakan ---- */
 function vLapor() {
-  const f = st.form.lapor || (st.form.lapor = { barang: '', deskripsi: '', lokasi: '', dampak: '', foto: '', prev: '' });
+  const f = st.form.lapor || (st.form.lapor = { barang: '', deskripsi: '', lokasi: '', foto: '', prev: '' });
   app.innerHTML = `
   ${topbar('Lapor Kerusakan', 'beranda')}
   <main class="page nonav">
@@ -539,19 +668,7 @@ function vLapor() {
         ${field('Keterangan tambahan', `<textarea class="input" name="deskripsi" maxlength="600" placeholder="Jelaskan singkat kondisinya">${esc(f.deskripsi)}</textarea>`, { opt: true })}
         ${field('Lokasi', `<input class="input" name="lokasi" list="dl-lokasi" value="${esc(f.lokasi)}" maxlength="150" placeholder="Pilih atau ketik lokasi">`, { hint: 'Tambahkan ruang/lantai bila perlu, misal: Gedung Kuliah Utama · Ruang 2.3' })}
       </div>
-      <div class="card">
-        <p class="card-title">3 · Seberapa parah dampaknya?</p>
-        <div class="choice">
-          ${Object.entries(DAMPAK).map(([k, d]) => `
-            <label class="opt-card ${f.dampak === k ? 'on' : ''}">
-              <input type="radio" name="dampak" value="${k}" ${f.dampak === k ? 'checked' : ''}>
-              <span class="dot" style="background:${d.color}"></span>
-              <span><b>${d.label}</b><small>${d.desc}</small></span>
-              <span class="tick">${ic('check')}</span>
-            </label>`).join('')}
-        </div>
-        <div id="auto-cls">${autoClsHtml(f)}</div>
-      </div>
+      <div class="auto-cls">${ic('info')}<div style="font-size:13px;line-height:1.45">Cukup tulis kerusakannya dengan jelas. Tingkat kerusakan ditentukan otomatis oleh aplikasi.</div></div>
       <div class="sticky-cta"><button class="btn btn-primary" type="submit">${ic('send')} Kirim Laporan</button></div>
     </form>
   </main>
@@ -562,22 +679,14 @@ function photoInner(prev, title, sub, statis) {
     ? `<img src="${prev}" alt="Pratinjau foto">${statis ? '' : '<span class="change">Ganti foto</span>'}`
     : `<div>${ic('camera')}<b>${title}</b><small>${sub}</small></div>`;
 }
-function autoClsHtml(f) {
-  if (!f.dampak && !(f.barang || '').trim()) {
-    return `<div class="auto-cls">${ic('info')}<div><small>Penggolongan otomatis</small><b style="font-size:13.5px;font-weight:600">Muncul setelah Anda mengisi detail</b></div></div>`;
-  }
-  const k = KAT[klasifikasi(f.barang + ' ' + f.deskripsi, f.dampak)];
-  return `<div class="auto-cls ${k.cls}">${ic(k.icon)}<div><small>Penggolongan otomatis</small><b>${k.label}</b></div></div>`;
-}
 async function submitLapor(form, btn) {
   const f = st.form.lapor;
   try {
     if (!f.foto) throw new Error('Tambahkan foto kerusakan terlebih dahulu.');
     if (!f.barang.trim()) throw new Error('Isi apa yang rusak.');
     if (!f.lokasi.trim()) throw new Error('Isi lokasi kerusakan.');
-    if (!f.dampak) throw new Error('Pilih seberapa parah dampaknya.');
     await withBtn(btn, 'Mengirim laporan…', async () => {
-      const r = await api('kirimKerusakan', { barang: f.barang.trim(), deskripsi: f.deskripsi.trim(), lokasi: f.lokasi.trim(), dampak: f.dampak, foto: f.foto });
+      const r = await api('kirimKerusakan', { barang: f.barang.trim(), deskripsi: f.deskripsi.trim(), lokasi: f.lokasi.trim(), foto: f.foto });
       st.lastResult = { jenis: 'kerusakan', item: r };
       st.form.lapor = null;
       refreshMine(false);
@@ -735,7 +844,7 @@ function vRiwayat() {
 
 /* ---- Profil (dua mode) ---- */
 function vProfil() {
-  const u = S.user, W = S.mode === 'wakil';
+  const u = S.user, W = S.mode === 'wakil', P = S.mode === 'pengawas';
   const perm = notifPerm();
   const permTxt = { granted: 'Aktif', denied: 'Diblokir', default: 'Belum aktif', unsupported: 'Tidak didukung' }[perm];
   app.innerHTML = `
@@ -746,7 +855,7 @@ function vProfil() {
       <div style="min-width:0">
         <b style="font-size:17px;display:block">${esc(u.nama)}</b>
         <div class="meta">${/^(hp|dev):/.test(String(u.username || '')) ? esc(u.unit || 'Pengguna') : esc(u.unit || '-') + ' · @' + esc(u.username)}</div>
-        <div class="badges"><span class="badge ${W ? 'gold' : 'green'}">${W ? 'Mode Anggota Wakil IV' : 'Mode Pengguna'}</span></div>
+        <div class="badges"><span class="badge ${W || P ? 'gold' : 'green'}">${P ? 'Mode Pengawas' : W ? 'Mode Anggota Wakil IV' : 'Mode Pengguna'}</span></div>
       </div>
     </div>
     <div id="install-slot">${installBanner()}</div>
@@ -754,18 +863,19 @@ function vProfil() {
     <div class="menu">
       <button data-act="notif">${ic('bell')} Notifikasi <small>${permTxt}</small></button>
       ${W ? `<button data-act="sheet">${ic('table')} Buka Spreadsheet Laporan</button>` : ''}
-      ${u.peran === 'wakil' ? `<button data-act="switch-mode">${ic('swap')} Beralih ke ${W ? 'Mode Pengguna' : 'Mode Wakil IV'}</button>` : ''}
+      ${W || P ? `<button data-act="aturan">${ic('list')} Daftar golongan &amp; batas waktu</button>` : ''}
+      ${['wakil', 'pengawas'].includes(u.peran) ? `<button data-act="switch-mode">${ic('swap')} Beralih ke ${W || P ? 'Mode Pengguna' : u.peran === 'wakil' ? 'Mode Wakil IV' : 'Mode Pengawas'}</button>` : ''}
       ${DEMO ? `<button data-act="reset-demo">${ic('trash')} Reset data demo</button>` : ''}
       <button class="danger" data-act="logout">${ic('logout')} Keluar</button>
     </div>
     <p class="foot">LAPOR WAKIL IV v${VERSI_APP} · ${DEMO ? 'Mode demo' : 'Terhubung ke server'}</p>
   </main>
-  ${W ? navWakil('profil') : navUser('profil')}`;
+  ${P ? navAwas('profil') : W ? navWakil('profil') : navUser('profil')}`;
 }
 
 /* ============================================================ WAKIL IV */
 const FILTERS = {
-  kerusakan: [['aktif', 'Belum selesai'], ['DARURAT', 'Darurat'], ['SEGERA', 'Segera'], ['DITUNDA', 'Ditunda'], ['Selesai', 'Selesai'], ['semua', 'Semua']],
+  kerusakan: [['aktif', 'Belum selesai'], ['lewat', 'Lewat batas'], ['DARURAT', 'Darurat'], ['SEGERA', 'Segera'], ['DITUNDA', 'Ditunda'], ['Selesai', 'Selesai'], ['semua', 'Semua']],
   peminjaman: [['menunggu', 'Menunggu'], ['Disetujui', 'Disetujui'], ['Dikembalikan', 'Dikembalikan'], ['Ditolak', 'Ditolak'], ['semua', 'Semua']],
   spanduk: [['menunggu', 'Menunggu'], ['Disetujui', 'Disetujui'], ['Terpasang', 'Terpasang'], ['Dilepas', 'Dilepas'], ['Ditolak', 'Ditolak'], ['semua', 'Semua']]
 };
@@ -773,6 +883,7 @@ function panelItems(tab, f) {
   let arr = st.data[tab].slice();
   if (tab === 'kerusakan') {
     if (f === 'aktif') arr = arr.filter((x) => x.status !== 'Selesai');
+    else if (f === 'lewat') return arr.filter(lewat).sort((a, b) => tenggatMs(a) - tenggatMs(b));
     else if (KAT[f]) arr = arr.filter((x) => x.kategori === f && x.status !== 'Selesai');
     else if (f === 'Selesai') arr = arr.filter((x) => x.status === 'Selesai');
     return arr.sort((a, b) => (f === 'aktif' ? (KAT[a.kategori]?.rank ?? 1) - (KAT[b.kategori]?.rank ?? 1) : 0) || toDate(b.waktu) - toDate(a.waktu));
@@ -800,6 +911,7 @@ function vPanel() {
   const sW = d.spanduk.filter((x) => x.status === 'Menunggu').length;
   const counts = { kerusakan: aktif.length, peminjaman: pW, spanduk: sW };
   const stat = (k) => `<button class="stat ${KAT[k].cls}" data-act="filter" data-t="kerusakan" data-f="${k}"><small><i style="background:var(--${KAT[k].cls === 'green' ? 'g600' : KAT[k].cls})"></i>${KAT[k].short}</small><b>${c[k]}</b></button>`;
+  const nLewat = aktif.filter(lewat).length, tegur = aktif.filter(ditegur);
   const list = panelItems(st.tab, st.filter[st.tab]);
   app.innerHTML = `
   <header class="hero">
@@ -820,6 +932,8 @@ function vPanel() {
       <button class="mini gold" data-act="filter" data-t="spanduk" data-f="menunggu"><span class="fi">${ic('banner')}</span><span><b>${sW}</b><small>Spanduk menunggu</small></span></button>
     </div>
     ${sheetLink()}
+    ${tegur.length ? `<div class="alert-bar" style="margin-top:12px" data-act="detail" data-j="kerusakan" data-id="${esc(tegur[0].id)}">${ic('alert')}<span style="flex:1">Teguran pengawas${tegur.length > 1 ? ` (${tegur.length})` : ''}: ${esc(tegur[0].barang)}. Ketuk untuk memberi alasan.</span>${ic('chev')}</div>` : ''}
+    ${nLewat ? `<div class="alert-bar soft" style="margin-top:12px" data-act="filter" data-t="kerusakan" data-f="lewat">${ic('clock')}<span style="flex:1">${nLewat} laporan lewat batas waktu</span>${ic('chev')}</div>` : ''}
     ${c.DARURAT ? `<div class="alert-bar" style="margin-top:12px" data-act="filter" data-t="kerusakan" data-f="DARURAT">${ic('alert')}<span style="flex:1">${c.DARURAT} laporan darurat belum selesai ditangani</span>${ic('chev')}</div>` : ''}
     ${notifPerm() === 'default' ? `<div class="demo-note" style="margin-top:12px">${ic('bell')}<div style="flex:1"><b>Aktifkan notifikasi</b> agar HP berbunyi saat ada laporan baru, walau aplikasi sedang ditutup.</div><button class="btn btn-gold btn-sm" data-act="notif">Aktifkan</button></div>` : ''}
     <div class="tabs" id="tabs">
@@ -831,12 +945,78 @@ function vPanel() {
   ${navWakil('panel')}`;
 }
 
+/* ============================================================ PENGAWAS */
+const A_FILTER = [['lewat', 'Lewat batas'], ['jalan', 'Masih dalam batas'], ['selesai', 'Selesai'], ['semua', 'Semua']];
+function awasItems(f) {
+  const arr = st.data.kerusakan.slice();
+  if (f === 'lewat') return arr.filter(lewat).sort((a, b) => (a.alasan ? 1 : 0) - (b.alasan ? 1 : 0) || tenggatMs(a) - tenggatMs(b));
+  if (f === 'jalan') return arr.filter((x) => x.status !== 'Selesai' && !lewat(x)).sort((a, b) => tenggatMs(a) - tenggatMs(b));
+  return (f === 'selesai' ? arr.filter((x) => x.status === 'Selesai') : arr).sort((a, b) => toDate(b.waktu) - toDate(a.waktu));
+}
+function vAwas() {
+  const k = st.data.kerusakan, nL = awasItems('lewat').length, nJ = awasItems('jalan').length, sel = awasItems('selesai');
+  const bisu = k.filter(tanpaAlasan).length, tepat = sel.filter(tepatWaktu).length;
+  const list = awasItems(st.aFilter);
+  const kosong = { lewat: 'Alhamdulillah, tidak ada laporan yang lewat batas waktu.', jalan: 'Tidak ada laporan yang sedang berjalan.', selesai: 'Belum ada laporan yang selesai.', semua: 'Belum ada laporan.' }[st.aFilter];
+  const stat = (f, cls, warna, l, n) => `<button class="stat ${cls}" data-act="achip" data-v="${f}"><small><i style="background:${warna}"></i>${l}</small><b>${n}</b></button>`;
+  const baris = Object.keys(KAT).map((g) => {
+    const all = k.filter((x) => x.kategori === g), akt = all.filter((x) => x.status !== 'Selesai');
+    return `<tr><td><span class="badge ${KAT[g].cls}">${KAT[g].short}</span></td><td>${teksBatas(g)}</td><td>${akt.length}</td><td class="${akt.some(lewat) ? 'bad' : ''}">${akt.filter(lewat).length}</td></tr>`;
+  }).join('');
+  app.innerHTML = `
+  <header class="hero">
+    <div class="hero-top">
+      <div class="brand"><img src="icons/icon-192.png" alt=""><div><b>PENGAWAS</b><small>${esc(S.user.nama)} · ${esc(S.user.unit)}</small></div></div>
+      <div style="display:flex;gap:8px">
+        <button class="icon-btn" data-act="refresh" aria-label="Muat ulang">${ic('refresh')}</button>
+        <button class="icon-btn" data-act="notif" aria-label="Notifikasi">${ic('bell')}${notifPerm() !== 'granted' ? '<span class="dot"></span>' : ''}</button>
+      </div>
+    </div>
+    <h1>Pemantauan Perbaikan</h1>
+    <p><span id="live" class="live ${st.online ? '' : 'off'}"><i></i>${liveText()}</span></p>
+  </header>
+  <main class="page lift">
+    <div class="stats">${stat('lewat', 'red', 'var(--red)', 'Lewat batas', nL)}${stat('jalan', 'amber', 'var(--amber)', 'Berjalan', nJ)}${stat('selesai', 'green', 'var(--g600)', 'Selesai', sel.length)}</div>
+    ${bisu ? `<div class="alert-bar" style="margin-top:12px" data-act="achip" data-v="lewat">${ic('alert')}<span style="flex:1">${bisu} laporan lewat batas tanpa alasan dari tim Wakil IV</span>${ic('chev')}</div>` : ''}
+    ${notifPerm() === 'default' ? `<div class="demo-note" style="margin-top:12px">${ic('bell')}<div style="flex:1"><b>Aktifkan notifikasi</b> agar HP berbunyi saat ada laporan yang lewat batas waktu.</div><button class="btn btn-gold btn-sm" data-act="notif">Aktifkan</button></div>` : ''}
+    <div class="card" style="margin-top:12px">
+      <table class="tbl"><thead><tr><th>Golongan</th><th>Batas</th><th>Aktif</th><th>Lewat</th></tr></thead><tbody>${baris}</tbody></table>
+      ${sel.length ? `<p class="hint" style="margin-top:10px">Selesai tepat waktu: <b>${tepat} dari ${sel.length}</b> laporan</p>` : ''}
+    </div>
+    <div class="chips" id="tabs" style="margin-top:18px">${A_FILTER.map(([v, l]) => `<button class="chip ${st.aFilter === v ? 'on' : ''}" data-act="achip" data-v="${v}">${l}</button>`).join('')}</div>
+    <div class="list">${!st.loaded ? empty('refresh', 'Memuat laporan…') : list.length ? list.map((x) => itemCard(x, true)).join('') : empty('check', kosong)}</div>
+  </main>
+  ${navAwas('awas')}`;
+}
+const gambarPanel = () => (S.mode === 'pengawas' ? vAwas() : vPanel());
+async function kirimTegur(btn) {
+  const pesan = document.getElementById('teguran')?.value.trim();
+  if (!pesan) return toast('Tulis isi teguran.', 'red');
+  try {
+    await withBtn(btn, 'Mengirim…', async () => {
+      const r = await api('tegur', { id: st.edit.id, pesan });
+      const i = st.data.kerusakan.findIndex((x) => x.id === r.id);
+      if (i > -1) st.data.kerusakan[i] = Object.assign(r, { _jenis: 'kerusakan' });
+      st.versi = null; toast('Teguran terkirim ke tim Wakil IV.', 'ok'); closeSheet();
+    });
+  } catch (e) { toast(e.message, 'red'); }
+}
+function bukaAturan() {
+  const isi = { DARURAT: ATURAN_GOLONGAN.DARURAT, SEGERA: ATURAN_GOLONGAN.SEGERA, DITUNDA: ATURAN_GOLONGAN.RINGAN_JELAS.concat(ATURAN_GOLONGAN.RINGAN) };
+  const arti = { DARURAT: 'Mengancam keselamatan orang atau bangunan', SEGERA: 'Mengganggu belajar, ibadah, kerja, atau kebutuhan harian', DITUNDA: 'Kerusakan tampilan, atau perabot yang masih ada penggantinya' };
+  tampilSheet('Daftar golongan & batas waktu', Object.keys(KAT).map((k) => `<div class="card"><div class="badges" style="margin:0 0 8px"><span class="badge ${KAT[k].cls}">${KAT[k].label}</span><span class="badge gray">Batas ${teksBatas(k)}</span></div><b style="font-size:14px">${arti[k]}</b><p class="hint">Kata yang dikenali: ${esc(isi[k].join(', '))}</p></div>`).join('') + '<p class="hint" style="margin:12px 4px">Laporan dengan kata yang tidak dikenal masuk golongan Segera agar tetap dicek tim Wakil IV.</p>');
+}
+function tampilSheet(judul, isi) {
+  sheetRoot.innerHTML = `<div class="overlay" data-act="close-sheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(judul)}"><div class="grab"></div><div class="sheet-head"><h3>${esc(judul)}</h3><button class="icon-btn" data-act="close-sheet" aria-label="Tutup">${ic('x')}</button></div>${isi}</div></div>`;
+  document.body.style.overflow = 'hidden';
+}
+
 /* ======================================================= DETAIL (sheet) */
 function openDetail(j, id) {
-  const W = S.mode === 'wakil';
-  const x = (W ? st.data : st.my)[j].find((i) => i.id === id);
+  const W = S.mode === 'wakil', P = S.mode === 'pengawas';
+  const x = (W || P ? st.data : st.my)[j].find((i) => i.id === id);
   if (!x) return;
-  if (st.unseen.delete(id) && W) st.dirty = true;
+  if (st.unseen.delete(id) && (W || P)) st.dirty = true;
   st.edit = { jenis: j, id, kategori: x.kategori, status: x.status };
   const k = KAT[x.kategori];
   const row = (a, b, raw) => (b || b === 0) ? `<div><span>${a}</span><b>${raw ? b : esc(b)}</b></div>` : '';
@@ -844,7 +1024,8 @@ function openDetail(j, id) {
   if (j === 'kerusakan') {
     title = x.barang;
     rows = row('Golongan', `<span class="badge ${k.cls}">${k.label}</span>`, true) + row('Status', `<span class="badge ${STATUS_CLS[x.status]}">${esc(x.status)}</span>`, true) +
-      row('Lokasi', x.lokasi) + row('Dampak', DAMPAK[x.dampak]?.label) + row('Keterangan', x.deskripsi) +
+      (W || P ? row('Batas waktu', `${fmtWaktu(tenggatMs(x))} ${badgeBatas(x)}`, true) + row('Dasar golongan', x.dasar) : '') +
+      row('Lokasi', x.lokasi) + row('Keterangan', x.deskripsi) +
       row('Pelapor', `${x.pelaporNama}${x.unit ? ' · ' + x.unit : ''}`) + (W ? row('No. HP', x.pelaporHp) : '') + row('Ditangani', x.petugas) + row('Diperbarui', Math.abs(toDate(x.diupdate) - toDate(x.waktu)) > 60000 ? fmtWaktu(x.diupdate) : '');
   } else if (j === 'peminjaman') {
     title = `${x.aset} × ${x.jumlah}`;
@@ -860,8 +1041,11 @@ function openDetail(j, id) {
   const seg = (group, vals, cur, clsOf, labelOf) => `<div class="seg-cls" style="${vals.length === 4 ? 'grid-template-columns:repeat(2,1fr)' : ''}">${vals.map((v) => `<button type="button" class="${clsOf(v)} ${cur === v ? 'on' : ''}" data-act="pick" data-g="${group}" data-v="${v}">${labelOf(v)}</button>`).join('')}</div>`;
   const actions = W ? `
     <div class="card">
+      ${j === 'kerusakan' && (x.status !== 'Selesai' || x.alasan) ? `<div class="field"><label>Alasan belum selesai (dibaca pengawas)</label>
+        <div class="chips" style="padding-bottom:8px">${['Menunggu sparepart', 'Menunggu tukang', 'Menunggu persetujuan dana', 'Sedang dikerjakan'].map((t) => `<button type="button" class="chip" data-act="isi-alasan" data-v="${t}">${t}</button>`).join('')}</div>
+        <textarea class="input" id="alasan" maxlength="500" placeholder="Contoh: Sparepart AC baru datang hari Senin">${esc(x.alasan)}</textarea></div>` : ''}
       ${j === 'kerusakan' ? `<p class="card-title">Golongan kerusakan</p>${seg('kategori', Object.keys(KAT), x.kategori, (v) => KAT[v].cls, (v) => KAT[v].short)}
-        <p class="hint">Hasil otomatis: ${esc(KAT[x.kategoriOtomatis]?.label || '-')}. Ubah bila perlu.</p><div style="height:14px"></div>` : ''}
+        <p class="hint">Hasil otomatis: ${esc(KAT[x.kategoriOtomatis]?.label || '-')}. Ubah hanya bila keliru; perubahan tercatat dan terlihat pengawas.</p><div style="height:14px"></div>` : ''}
       <p class="card-title">${j === 'kerusakan' ? 'Status penanganan' : 'Keputusan / status'}</p>
       ${seg('status', STATUS[j], x.status, (v) => STATUS_CLS[v] || 'gray', (v) => v)}
       <div class="field" style="margin-top:14px"><label>Catatan untuk ${j === 'kerusakan' ? 'pelapor' : 'pemohon'}</label><textarea class="input" id="catatan" maxlength="500" placeholder="Contoh: Teknisi datang pukul 14.00">${esc(x.catatan)}</textarea></div>
@@ -869,7 +1053,15 @@ function openDetail(j, id) {
         ${wa ? `<a class="btn btn-ghost" href="${wa}" target="_blank" rel="noopener">${ic('phone')} WhatsApp</a>` : ''}
         <button class="btn btn-primary" data-act="simpan">${ic('check')} Simpan</button>
       </div>
-    </div>` : (x.catatan ? `<div class="note-box"><b>Catatan Wakil IV:</b> ${esc(x.catatan)}</div>` : '');
+    </div>` : P ? `
+      ${lewat(x) ? `<div class="card"><p class="card-title">Tegur tim Wakil IV</p>
+        <div class="field"><textarea class="input" id="teguran" maxlength="500">${esc(x.alasan ? '' : `Laporan "${x.barang}" sudah lewat batas waktu. Mohon segera ditangani atau berikan alasannya.`)}</textarea></div>
+        <button class="btn btn-danger" data-act="tegur">${ic('send')} Kirim teguran</button></div>` : ''}` : (x.catatan ? `<div class="note-box"><b>Catatan Wakil IV:</b> ${esc(x.catatan)}</div>` : '');
+  const rw = riwayatDari(x);
+  const internal = (W || P) && j === 'kerusakan' ? `
+    ${x.teguran ? `<div class="note-box warn"><b>Teguran pengawas</b> · ${fmtWaktu(x.teguranPada)}<br>${esc(x.teguran)}</div>` : ''}
+    ${P ? (x.alasan ? `<div class="note-box"><b>Alasan tim Wakil IV</b> · ${fmtWaktu(x.alasanPada)}<br>${esc(x.alasan)}</div>` : lewat(x) ? '<div class="note-box warn">Belum ada alasan dari tim Wakil IV.</div>' : '') : ''}` : '';
+  const jejak = (W || P) && rw.length ? `<div class="card" style="margin-top:12px"><p class="card-title">Riwayat penanganan</p><ol class="jejak">${rw.slice().reverse().map((r) => `<li><b>${esc(r.t)}</b><small>${fmtWaktu(r.w)} · ${esc(r.o)}</small></li>`).join('')}</ol></div>` : '';
   sheetRoot.innerHTML = `
   <div class="overlay" data-act="close-sheet">
     <div class="sheet" role="dialog" aria-modal="true" aria-label="Detail">
@@ -879,8 +1071,10 @@ function openDetail(j, id) {
         <button class="icon-btn" data-act="close-sheet" aria-label="Tutup">${ic('x')}</button>
       </div>
       ${x.fotoUrl ? `<div class="photo">${fotoTag(x)}</div>` : ''}
+      ${internal}
       <div class="info">${rows}</div>
       ${actions}
+      ${jejak}
     </div>
   </div>`;
   document.body.style.overflow = 'hidden';
@@ -889,14 +1083,15 @@ const sheetOpen = () => !!sheetRoot.firstElementChild;
 function closeSheet(silent) {
   if (!sheetOpen()) return;
   sheetRoot.innerHTML = ''; document.body.style.overflow = '';
-  if (!silent && st.view === 'panel') { st.dirty = false; vPanel(); }
+  if (!silent && ['panel', 'awas'].includes(st.view)) { st.dirty = false; gambarPanel(); }
 }
 async function simpanEdit(btn) {
   const e = st.edit;
   const catatan = document.getElementById('catatan')?.value || '';
+  const alasan = document.getElementById('alasan')?.value.trim();
   try {
     await withBtn(btn, 'Menyimpan…', async () => {
-      const r = await api('perbarui', { jenis: e.jenis, id: e.id, kategori: e.kategori, status: e.status, catatan });
+      const r = await api('perbarui', { jenis: e.jenis, id: e.id, kategori: e.kategori, status: e.status, catatan, alasan });
       const arr = st.data[e.jenis]; const i = arr.findIndex((x) => x.id === e.id);
       if (i > -1) arr[i] = Object.assign(r, { _jenis: e.jenis });
       st.versi = null; // paksa sinkron berikutnya
@@ -912,7 +1107,7 @@ function stopPolling() { clearInterval(pollTimer); pollTimer = null; }
 function startPolling() {
   stopPolling();
   if (!S.token) return;
-  if (S.mode === 'wakil') {
+  if (staf()) {
     syncWakil(true);
     if (notifPerm() === 'granted') aktifkanPush(true);
     pollTimer = setInterval(() => syncWakil(false), Math.max(5, Number(CFG.POLL_DETIK) || 15) * 1000);
@@ -923,7 +1118,7 @@ function startPolling() {
 }
 let syncing = false;
 async function syncWakil(first) {
-  if (syncing || S.mode !== 'wakil') return;
+  if (syncing || !staf()) return;
   syncing = true;
   try {
     if (!first && st.versi !== null) {
@@ -932,20 +1127,29 @@ async function syncWakil(first) {
       if (v.versi === st.versi) { updateLive(); return; }
     }
     const d = await api('semuaData');
+    if (d.batas) BATAS = Object.assign({}, BATAS, d.batas);
+    const dulu = st.loaded ? new Map(st.data.kerusakan.map((x) => [x.id, x])) : null;
     const prev = st.loaded ? new Set(Object.keys(JENIS).flatMap((k) => st.data[k].map((x) => x.id))) : null;
     st.data = { kerusakan: tagJenis(d.kerusakan, 'kerusakan'), peminjaman: tagJenis(d.peminjaman, 'peminjaman'), spanduk: tagJenis(d.spanduk, 'spanduk') };
     st.versi = d.versi; st.loaded = true; st.online = true; st.lastSync = new Date();
     if (prev) {
       const baru = Object.keys(JENIS).flatMap((k) => st.data[k].filter((x) => !prev.has(x.id)));
       baru.forEach((x) => st.unseen.add(x.id));
-      if (baru.length) umumkan(baru);
+      if (S.mode === 'wakil' && baru.length) umumkan(baru);
+      st.data.kerusakan.forEach((x) => umumkanPerubahan(x, dulu.get(x.id)));
     }
-    if (st.view === 'panel' && !sheetOpen()) vPanel();
+    if (['panel', 'awas'].includes(st.view) && !sheetOpen()) gambarPanel();
     else { st.dirty = true; updateLive(); }
   } catch (e) {
     st.online = false; updateLive();
     if (first) toast(e.message, 'red');
   } finally { syncing = false; }
+}
+function umumkanPerubahan(x, dulu) {
+  if (!dulu || x.status === 'Selesai') return;
+  if (x.notifLewat && x.notifLewat !== dulu.notifLewat) notify(`⏰ Lewat batas waktu: ${x.barang}`, x.alasan ? 'Alasan: ' + x.alasan : x.lokasi + ' · belum ada alasan', true);
+  if (S.mode === 'wakil' && x.teguranPada && x.teguranPada !== dulu.teguranPada) notify(`⚠️ Teguran pengawas: ${x.barang}`, x.teguran, true);
+  if (S.mode === 'pengawas' && x.alasanPada && x.alasanPada !== dulu.alasanPada) notify(`💬 Alasan Wakil IV: ${x.barang}`, x.alasan, false);
 }
 function umumkan(baru) {
   const ker = baru.filter((x) => x._jenis === 'kerusakan');
@@ -984,7 +1188,7 @@ async function refreshMine(first) {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || !S.token) return;
-  if (S.mode === 'wakil') syncWakil(false); else refreshMine(false);
+  if (staf()) syncWakil(false); else refreshMine(false);
 });
 
 /* ======================================================== NOTIFIKASI */
@@ -1048,7 +1252,7 @@ async function simpanCfgSW() {
   } catch (e) { /* abaikan */ }
 }
 async function aktifkanPush(diam) {
-  if (S.mode !== 'wakil' || !pushDidukung() || notifPerm() !== 'granted') return false;
+  if (!staf() || !pushDidukung() || notifPerm() !== 'granted') return false;
   try {
     const reg = await navigator.serviceWorker.ready;
     const kunci = await api('kunciPush');
@@ -1073,7 +1277,7 @@ async function hapusPush() {
 }
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', (e) => {
-    if (e.data === 'lw4-sync' && S.mode === 'wakil') { st.versi = null; syncWakil(false); }
+    if (e.data === 'lw4-sync' && staf()) { st.versi = null; syncWakil(false); }
   });
 }
 
@@ -1143,6 +1347,11 @@ document.addEventListener('click', async (e) => {
       el.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el));
       st.edit[el.dataset.g] = el.dataset.v; break;
     case 'simpan': simpanEdit(el); break;
+    case 'achip': st.aFilter = el.dataset.v; vAwas(); break;
+    case 'tegur': kirimTegur(el); break;
+    case 'aturan': bukaAturan(); break;
+    case 'isi-alasan': { const t = document.getElementById('alasan'); t.value = t.value.trim() ? t.value.trim() + '. ' + el.dataset.v : el.dataset.v; t.focus(); break; }
+    case 'keluar-awas': try { localStorage.removeItem('lw4_awas'); } catch (err) { /* abaikan */ } location.href = location.pathname; break;
     case 'notif': mintaNotif(); break;
     case 'sheet': bukaSheet(); break;
     case 'install':
@@ -1150,10 +1359,10 @@ document.addEventListener('click', async (e) => {
       break;
     case 'refresh':
       toast('Memuat ulang…');
-      if (S.mode === 'wakil') { st.versi = null; syncWakil(false); } else refreshMine(true);
+      if (staf()) { st.versi = null; syncWakil(false); } else refreshMine(true);
       break;
     case 'switch-mode':
-      S.mode = S.mode === 'wakil' ? 'pengguna' : 'wakil'; save('lw4_sesi', S);
+      S.mode = staf() ? 'pengguna' : S.user.peran; save('lw4_sesi', S);
       resetData(); go(home()); startPolling(); break;
     case 'reset-demo':
       if (confirm('Hapus semua data demo di perangkat ini?')) { Demo.reset(); logout(); }
@@ -1182,14 +1391,10 @@ document.addEventListener('input', (e) => {
   const key = { 'f-lapor': 'lapor', 'f-pinjam': 'pinjam', 'f-spanduk': 'spanduk' }[form.id];
   if (!key || !st.form[key]) return;
   st.form[key][e.target.name] = e.target.value;
-  if (key === 'lapor') {
-    if (e.target.name === 'dampak') form.querySelectorAll('.opt-card').forEach((c) => c.classList.toggle('on', c.querySelector('input').checked));
-    document.getElementById('auto-cls').innerHTML = autoClsHtml(st.form.lapor);
-  }
 });
 document.addEventListener('change', async (e) => {
   const inp = e.target;
-  if (inp.name === 'dampak' || inp.name === 'status') inp.dispatchEvent(new Event('input', { bubbles: true }));
+  if (inp.name === 'status') inp.dispatchEvent(new Event('input', { bubbles: true }));
   if (!inp.matches('[data-photo]') || !inp.files?.[0]) return;
   const key = inp.dataset.photo, box = inp.closest('.photo-box') || document.getElementById('photo-' + key);
   try {
@@ -1205,6 +1410,12 @@ document.addEventListener('change', async (e) => {
 // QR berisi alamat aplikasi + ?lapor=1&lokasi=Nama%20Lokasi
 function bacaQR() {
   const p = new URLSearchParams(location.search);
+  if (p.has('pengawas')) {
+    // Link khusus pengawas: HP ini diingat sebagai HP pengawas.
+    try { localStorage.setItem('lw4_awas', '1'); } catch (e) { /* abaikan */ }
+    if (S.token && !(S.user && S.user.peran === 'pengawas')) { S = {}; localStorage.removeItem('lw4_sesi'); }
+  }
+  try { st.awas = p.has('pengawas') || localStorage.getItem('lw4_awas') === '1'; } catch (e) { st.awas = p.has('pengawas'); }
   if (!p.has('lapor') && !p.has('lokasi')) return;
   st.qr = { lokasi: String(p.get('lokasi') || '').trim().slice(0, 150) };
   st.auth.role = 'pengguna';
@@ -1216,9 +1427,9 @@ function bukaLaporDariQR() {
   st.qr = null;
   if (S.mode !== 'pengguna') {
     S.mode = 'pengguna'; save('lw4_sesi', S); resetData(); startPolling();
-    toast('Beralih ke Mode Pengguna untuk melapor. Kembali ke Mode Wakil IV lewat menu Profil.', 'ok', 6000);
+    toast('Beralih ke Mode Pengguna untuk melapor. Kembali ke mode semula lewat menu Profil.', 'ok', 6000);
   }
-  st.form.lapor = { barang: '', deskripsi: '', lokasi: lokasi || '', dampak: '', foto: '', prev: '' };
+  st.form.lapor = { barang: '', deskripsi: '', lokasi: lokasi || '', foto: '', prev: '' };
   go('lapor');
   return true;
 }
