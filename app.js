@@ -7,7 +7,10 @@
 
 const CFG = Object.assign({ API_URL: '', POLL_DETIK: 15, LOKASI: [], ASET: [], POSISI_SPANDUK: [], UNIT: [] }, window.LW4_CONFIG || {});
 const DEMO = !String(CFG.API_URL || '').trim();
-const VERSI_APP = '2.1.0';
+const VERSI_APP = '2.2.0';
+// Pengawas punya halaman & aplikasi sendiri (pengawas.html), terpisah dari aplikasi biasa.
+const AWAS = !!window.LW4_AWAS;
+const SESI = AWAS ? 'lw4p_sesi' : 'lw4_sesi';
 const app = document.getElementById('app');
 const sheetRoot = document.getElementById('sheet-root');
 const toastRoot = document.getElementById('toast-root');
@@ -323,7 +326,7 @@ const Demo = (() => {
 })();
 
 /* ================================================================= API */
-let S = load('lw4_sesi') || {}; // { token, user, mode }
+let S = load(SESI) || {}; // { token, user, mode }
 
 async function api(action, data = {}) {
   const body = Object.assign({ action, token: S.token || '' }, data);
@@ -356,7 +359,7 @@ const st = {
   tab: 'kerusakan',
   filter: { kerusakan: 'aktif', peminjaman: 'menunggu', spanduk: 'menunggu' },
   rFilter: 'semua', aFilter: 'lewat',
-  awas: false, // dibuka lewat link khusus pengawas (?pengawas=1)
+  awas: AWAS,
   form: {}, edit: {}, lastResult: null,
   unseen: new Set(),
   qr: null
@@ -465,18 +468,25 @@ function itemCard(x, wakil = false) {
   </div>`;
 }
 
+// Hanya muncul di HP yang pernah membuka link khusus pengawas. Orang lain tidak melihatnya.
+const hpPengawas = () => { try { return !AWAS && localStorage.getItem('lw4_awas') === '1'; } catch (e) { return false; } };
+const IKON = AWAS ? 'pengawas-192.png' : 'icons/icon-192.png';
+const NAMA_APP = AWAS ? 'Pengawas Wakil IV' : 'aplikasi';
 function installBanner() {
   if (isStandalone()) return '';
   const android = /android/i.test(navigator.userAgent);
-  const apk = CFG.APK_URL && android ? `<a class="btn btn-ghost btn-sm" href="${esc(CFG.APK_URL)}" download>${ic('download')} APK</a>` : '';
+  const apk = !AWAS && CFG.APK_URL && android ? `<a class="btn btn-ghost btn-sm" href="${esc(CFG.APK_URL)}" download>${ic('download')} APK</a>` : '';
   if (deferredPrompt) {
-    return `<div class="install-banner"><img src="icons/icon-192.png" alt=""><div><b>Pasang aplikasi di HP</b>Satu ketukan, langsung muncul di layar HP. Lain kali lapor lebih cepat.</div><div class="ib-btns"><button class="btn btn-gold btn-sm" data-act="install">Pasang</button>${apk}</div></div>`;
+    return `<div class="install-banner"><img src="${IKON}" alt=""><div><b>Pasang ${NAMA_APP} di HP</b>Satu ketukan, langsung muncul di layar HP.${AWAS ? '' : ' Lain kali lapor lebih cepat.'}</div><div class="ib-btns"><button class="btn btn-gold btn-sm" data-act="install">Pasang</button>${apk}</div></div>`;
   }
   if (apk) {
-    return `<div class="install-banner"><img src="icons/icon-192.png" alt=""><div><b>Unduh aplikasi Android</b>Pasang file APK LAPOR WAKIL IV di HP Anda.</div><div class="ib-btns">${apk.replace('btn-ghost', 'btn-gold')}</div></div>`;
+    return `<div class="install-banner"><img src="${IKON}" alt=""><div><b>Unduh aplikasi Android</b>Pasang file APK LAPOR WAKIL IV di HP Anda.</div><div class="ib-btns">${apk.replace('btn-ghost', 'btn-gold')}</div></div>`;
   }
   if (isIOS()) {
-    return `<div class="install-banner"><img src="icons/icon-192.png" alt=""><div><b>Pasang di iPhone</b>Ketuk tombol <b style="display:inline">Bagikan</b> di Safari, lalu pilih <b style="display:inline">Tambah ke Layar Utama</b>.</div></div>`;
+    return `<div class="install-banner"><img src="${IKON}" alt=""><div><b>Pasang di iPhone</b>Ketuk tombol <b style="display:inline">Bagikan</b> di Safari, lalu pilih <b style="display:inline">Tambah ke Layar Utama</b>.</div></div>`;
+  }
+  if (AWAS && android) {
+    return `<div class="install-banner"><img src="${IKON}" alt=""><div><b>Pasang aplikasi Pengawas</b>Buka halaman ini di Chrome, ketuk titik tiga di kanan atas, lalu <b style="display:inline">Tambahkan ke layar utama</b>. Kalau aplikasi Lapor Wakil IV biasa sudah terpasang, hapus dulu, lalu muat ulang halaman ini.</div></div>`;
   }
   return '';
 }
@@ -516,7 +526,7 @@ function vAuthAwas() {
       <button class="btn btn-primary" type="submit">${reg ? 'Buat akun Pengawas' : 'Masuk sebagai Pengawas'}</button>
     </form>
     <div id="install-slot">${installBanner()}</div>
-    <p class="foot"><button class="link-btn" data-act="keluar-awas">Bukan pengawas? Buka halaman biasa</button><br>v${VERSI_APP}</p>
+    <p class="foot">${isStandalone() ? '' : '<button class="link-btn" data-act="keluar-awas">Bukan pengawas? Buka halaman biasa</button><br>'}v${VERSI_APP}</p>
   </div>`;
 }
 function vAuth() {
@@ -557,6 +567,7 @@ function vAuth() {
         <button class="btn btn-gold" type="submit">${reg ? 'Buat akun' : 'Masuk'} sebagai Anggota Wakil IV</button>
       `}
     </form>
+    ${!qr && hpPengawas() ? `<a class="btn btn-ghost" style="margin-top:12px;text-decoration:none" href="pengawas.html">${ic('shield')} Masuk sebagai Pengawas</a>` : ''}
     <div id="install-slot">${installBanner()}</div>
     ${DEMO ? `<div class="demo-note">${ic('info')}<div><b>Mode demo</b> — data hanya tersimpan di perangkat ini sampai aplikasi dihubungkan ke Google Sheets. Akun Wakil IV contoh: <b>wakil4 / demo123</b>, kode akses saat daftar: <b>WAKIL4</b>.</div></div>` : ''}
     <p class="foot">Wakil IV · STAI As-Sunnah · v${VERSI_APP}</p>
@@ -577,7 +588,7 @@ async function submitAuth(form, btn) {
       return await withBtn(btn, 'Masuk…', async () => {
         const r = await api('masukPengguna', { nama, status: f.status, perangkat: idPerangkat() });
         S = { token: r.token, user: r.user, mode: 'pengguna' };
-        save('lw4_sesi', S); st.auth.vals = {}; resetData();
+        save(SESI, S); st.auth.vals = {}; resetData();
         toast(`Ahlan wa sahlan, ${firstName(r.user.nama)}!`, 'ok');
         if (!bukaLaporDariQR()) go(home());
         startPolling();
@@ -594,7 +605,7 @@ async function submitAuth(form, btn) {
     await withBtn(btn, reg ? 'Membuat akun…' : 'Masuk…', async () => {
       const r = await api(reg ? 'register' : 'login', reg ? Object.assign({}, f, { peran: role }) : { username: f.username, password: f.password, mode: role });
       S = { token: r.token, user: r.user, mode: role };
-      save('lw4_sesi', S);
+      save(SESI, S);
       st.auth.vals = {};
       resetData();
       toast(`Ahlan wa sahlan, ${firstName(r.user.nama)}!`, 'ok');
@@ -608,11 +619,11 @@ async function logout(silent) {
     await hapusPush();
     try { await api('logout'); } catch (e) { /* abaikan */ }
   }
-  try { caches.delete('lw4-cfg'); } catch (e) { /* abaikan */ }
-  S = {}; localStorage.removeItem('lw4_sesi');
+  try { (await caches.open('lw4-cfg')).delete(CFG_URL()); } catch (e) { /* abaikan */ }
+  S = {}; localStorage.removeItem(SESI);
   stopPolling(); resetData();
   if (silent) toast('Sesi Anda berakhir. Silakan masuk lagi.', 'red');
-  history.replaceState(null, '', location.pathname + (st.awas ? '?pengawas=1' : ''));
+  history.replaceState(null, '', location.pathname);
   render();
 }
 function resetData() {
@@ -876,6 +887,7 @@ function vProfil() {
       ${W ? `<button data-act="sheet">${ic('table')} Buka Spreadsheet Laporan</button>` : ''}
       ${W || P ? `<button data-act="aturan">${ic('list')} Daftar golongan &amp; batas waktu</button>` : ''}
       ${['wakil', 'pengawas'].includes(u.peran) ? `<button data-act="switch-mode">${ic('swap')} Beralih ke ${W || P ? 'Mode Pengguna' : u.peran === 'wakil' ? 'Mode Wakil IV' : 'Mode Pengawas'}</button>` : ''}
+      ${hpPengawas() ? `<button data-act="ke-awas">${ic('shield')} Buka Mode Pengawas</button>` : ''}
       ${DEMO ? `<button data-act="reset-demo">${ic('trash')} Reset data demo</button>` : ''}
       <button class="danger" data-act="logout">${ic('logout')} Keluar</button>
     </div>
@@ -977,7 +989,7 @@ function vAwas() {
   app.innerHTML = `
   <header class="hero">
     <div class="hero-top">
-      <div class="brand"><img src="icons/icon-192.png" alt=""><div><b>PENGAWAS</b><small>${esc(S.user.nama)} · ${esc(S.user.unit)}</small></div></div>
+      <div class="brand"><img src="${IKON}" alt=""><div><b>PENGAWAS</b><small>${esc(S.user.nama)} · ${esc(S.user.unit)}</small></div></div>
       <div style="display:flex;gap:8px">
         <button class="icon-btn" data-act="refresh" aria-label="Muat ulang">${ic('refresh')}</button>
         <button class="icon-btn" data-act="notif" aria-label="Notifikasi">${ic('bell')}${notifPerm() !== 'granted' ? '<span class="dot"></span>' : ''}</button>
@@ -1224,7 +1236,7 @@ async function notify(title, body, urgent, forceSystem) {
   beep(urgent);
   if (navigator.vibrate) navigator.vibrate(urgent ? [400, 150, 400, 150, 600] : [200, 100, 200]);
   if (notifPerm() === 'granted' && (document.hidden || forceSystem)) {
-    const opt = { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'lw4-' + Date.now(), renotify: true, requireInteraction: !!urgent, vibrate: urgent ? [400, 150, 400] : [200] };
+    const opt = { body, icon: IKON, badge: 'icons/icon-192.png', tag: 'lw4-' + Date.now(), renotify: true, requireInteraction: !!urgent, vibrate: urgent ? [400, 150, 400] : [200] };
     try {
       const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
       if (reg) await reg.showNotification(title, opt); else new Notification(title, opt);
@@ -1249,9 +1261,17 @@ function beep(urgent) {
 }
 
 /* ============================== NOTIFIKASI LATAR BELAKANG (Web Push) */
-const CFG_URL = () => new URL('__lw4cfg', location.origin + location.pathname).href;
+const CFG_URL = () => new URL(AWAS ? '__lw4cfg-pengawas' : '__lw4cfg', location.origin + location.pathname).href;
 const b64ToU8 = (s) => { const raw = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
 const u8ToB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+let SW_P = null;
+const daftarSW = () => SW_P || (SW_P = AWAS ? navigator.serviceWorker.register('sw-pengawas.js', { scope: 'pengawas.html' }) : navigator.serviceWorker.register('sw.js'));
+async function swSiap() {
+  const reg = await daftarSW();
+  const w = reg.installing || reg.waiting;
+  if (!reg.active && w) await new Promise((ok) => { w.addEventListener('statechange', () => { if (w.state === 'activated') ok(); }); if (w.state === 'activated') ok(); });
+  return reg;
+}
 const pushDidukung = () => !DEMO && 'serviceWorker' in navigator && 'PushManager' in window && /^https?:$/.test(location.protocol);
 
 async function simpanCfgSW() {
@@ -1265,7 +1285,7 @@ async function simpanCfgSW() {
 async function aktifkanPush(diam) {
   if (!staf() || !pushDidukung() || notifPerm() !== 'granted') return false;
   try {
-    const reg = await navigator.serviceWorker.ready;
+    const reg = await swSiap();
     const kunci = await api('kunciPush');
     let sub = await reg.pushManager.getSubscription();
     if (sub && sub.options && sub.options.applicationServerKey && u8ToB64(sub.options.applicationServerKey) !== kunci) { await sub.unsubscribe(); sub = null; }
@@ -1362,7 +1382,8 @@ document.addEventListener('click', async (e) => {
     case 'tegur': kirimTegur(el); break;
     case 'aturan': bukaAturan(); break;
     case 'isi-alasan': { const t = document.getElementById('alasan'); t.value = t.value.trim() ? t.value.trim() + '. ' + el.dataset.v : el.dataset.v; t.focus(); break; }
-    case 'keluar-awas': try { localStorage.removeItem('lw4_awas'); } catch (err) { /* abaikan */ } location.href = location.pathname; break;
+    case 'keluar-awas': try { localStorage.removeItem('lw4_awas'); } catch (err) { /* abaikan */ } location.href = './'; break;
+    case 'ke-awas': location.href = 'pengawas.html'; break;
     case 'notif': mintaNotif(); break;
     case 'sheet': bukaSheet(); break;
     case 'install':
@@ -1373,7 +1394,7 @@ document.addEventListener('click', async (e) => {
       if (staf()) { st.versi = null; syncWakil(false); } else refreshMine(true);
       break;
     case 'switch-mode':
-      S.mode = staf() ? 'pengguna' : S.user.peran; save('lw4_sesi', S);
+      S.mode = staf() ? 'pengguna' : S.user.peran; save(SESI, S);
       resetData(); go(home()); startPolling(); break;
     case 'reset-demo':
       if (confirm('Hapus semua data demo di perangkat ini?')) { Demo.reset(); logout(); }
@@ -1421,12 +1442,7 @@ document.addEventListener('change', async (e) => {
 // QR berisi alamat aplikasi + ?lapor=1&lokasi=Nama%20Lokasi
 function bacaQR() {
   const p = new URLSearchParams(location.search);
-  if (p.has('pengawas')) {
-    // Link khusus pengawas: HP ini diingat sebagai HP pengawas.
-    try { localStorage.setItem('lw4_awas', '1'); } catch (e) { /* abaikan */ }
-    if (S.token && !(S.user && S.user.peran === 'pengawas')) { S = {}; localStorage.removeItem('lw4_sesi'); }
-  }
-  try { st.awas = p.has('pengawas') || localStorage.getItem('lw4_awas') === '1'; } catch (e) { st.awas = p.has('pengawas'); }
+  if (AWAS) { try { localStorage.setItem('lw4_awas', '1'); } catch (e) { /* abaikan */ } return; }
   if (!p.has('lapor') && !p.has('lokasi')) return;
   st.qr = { lokasi: String(p.get('lokasi') || '').trim().slice(0, 150) };
   st.auth.role = 'pengguna';
@@ -1437,7 +1453,7 @@ function bukaLaporDariQR() {
   const lokasi = st.qr.lokasi;
   st.qr = null;
   if (S.mode !== 'pengguna') {
-    S.mode = 'pengguna'; save('lw4_sesi', S); resetData(); startPolling();
+    S.mode = 'pengguna'; save(SESI, S); resetData(); startPolling();
     toast('Beralih ke Mode Pengguna untuk melapor. Kembali ke mode semula lewat menu Profil.', 'ok', 6000);
   }
   st.form.lapor = { barang: '', deskripsi: '', lokasi: lokasi || '', foto: '', prev: '' };
@@ -1447,9 +1463,24 @@ function bukaLaporDariQR() {
 
 /* ============================================================== MULAI */
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-  navigator.serviceWorker.register('sw.js').catch(() => { /* abaikan */ });
+  daftarSW().catch(() => { /* abaikan */ });
 }
 bacaQR();
+// Sesi pengawas dari versi lama dipindahkan ke halaman pengawas, jadi tidak perlu masuk ulang.
+if (!AWAS && S.user && S.user.peran === 'pengawas') {
+  if (!load('lw4p_sesi')) save('lw4p_sesi', Object.assign({}, S, { mode: 'pengawas' }));
+  try { localStorage.setItem('lw4_awas', '1'); } catch (e) { /* abaikan */ }
+  S = {}; localStorage.removeItem(SESI);
+  if (!st.qr) { location.replace('pengawas.html'); return; }
+}
+// Langganan notifikasi lama (di aplikasi biasa) dimatikan supaya pengawas tidak menerima notifikasi dobel.
+if (AWAS && S.token && pushDidukung() && !load('lw4_sesi')) (async () => {
+  try {
+    const lama = (await navigator.serviceWorker.getRegistrations()).find((x) => x.scope === new URL('./', location.href).href);
+    const sub = lama && await lama.pushManager.getSubscription();
+    if (sub) { await api('hapusLangganan', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+  } catch (e) { /* abaikan */ }
+})();
 render();
 if (S.token) { startPolling(); bukaLaporDariQR(); }
 
